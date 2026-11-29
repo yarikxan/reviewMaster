@@ -1,0 +1,180 @@
+// Optional acceptance runner. Playwright is a testing tool, not an app dependency.
+// Set PLAYWRIGHT_MODULE to a module name or file: URL, and optionally BROWSER_EXECUTABLE.
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { once } from 'node:events';
+import { Storage, atomicWrite } from '../server/storage.mjs';
+import { createReviewServer, closeReviewServer } from '../server/api.mjs';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+const temp = await mkdtemp(path.join(tmpdir(), 'implementation-review-browser-'));
+const artifacts = path.resolve('.test-artifacts/screenshots'); await mkdir(artifacts, { recursive: true });
+let failWrite = false;
+const storage = await new Storage(temp, { writeJson: (file, value) => atomicWrite(file, value, { beforeRename: () => { if (failWrite) throw new Error('Simulated write failure'); } }) }).init();
+const server = createReviewServer({ storage, logger: { error() {} } });
+server.listen(0, '127.0.0.1'); await once(server, 'listening');
+const base = `http://127.0.0.1:${server.address().port}`;
+const report = JSON.parse(await readFile(new URL('../examples/report.json', import.meta.url)));
+report.requirements[0].implementation.references[0].snippet = '<script>window.__xss = true</script>\nline2\nline3\nline4\nline5';
+async function publish(value) {
+  const res = await fetch(`${base}/api/sessions/${value.sessionId}/report`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+  assert.ok(res.ok, `publish ${res.status}`);
+}
+const browsers = []; const errors = [];
+let protectedServer;
+try {
+  await publish(report);
+  const options = { headless: true, ...(process.env.BROWSER_EXECUTABLE ? { executablePath: process.env.BROWSER_EXECUTABLE } : {}) };
+  const browserA = await chromium.launch(options); browsers.push(browserA);
+  const browserB = await chromium.launch(options); browsers.push(browserB);
+  const contextA = await browserA.newContext({ viewport: { width: 1440, height: 1050 } });
+  const contextB = await browserB.newContext({ viewport: { width: 1440, height: 1050 } });
+  const a = await contextA.newPage(), b = await contextB.newPage();
+  for (const page of [a, b]) { page.on('pageerror', error => errors.push(error.message)); page.setDefaultTimeout(15000); }
+  const newForm = page => page.locator('#new-comment-slot form');
+  const reviewForm = page => page.locator('#review-box form');
+  const waitComment = (page, text) => page.locator('.comment-text').filter({ hasText: text }).waitFor();
+  await Promise.all([a.goto(`${base}/?session=${report.sessionId}`), b.goto(`${base}/?session=${report.sessionId}`)]);
+  await a.getByRole('heading', { name: 'Поиск по всем страницам', exact: true }).waitFor();
+  assert.match(await a.locator('pre code').innerText(), /42.*<script>/);
+  assert.equal(await a.evaluate(() => window.__xss), undefined);
+  await a.screenshot({ path: path.join(artifacts, 'initial-report.png'), fullPage: true });
+  await a.getByRole('button', { name: /R-002/ }).click();
+  await a.getByRole('heading', { name: 'Отмена устаревшего поиска', exact: true }).waitFor();
+  assert.match(await a.locator('#requirement-body').innerText(), /Не реализовано/);
+  await a.getByRole('button', { name: /R-001/ }).click();
+  await a.getByLabel('Новое замечание').fill('<img src=x onerror="window.__xss=true"> Browser A');
+  await newForm(a).getByRole('button', { name: 'Добавить замечание' }).click();
+  await waitComment(a, 'Browser A'); await waitComment(b, 'Browser A');
+  await a.waitForFunction(() => document.querySelector('#new-comment-slot textarea').value === '');
+  assert.equal(await b.locator('.comment-text img').count(), 0);
+  assert.equal(await b.evaluate(() => window.__xss), undefined);
+  console.log('PASS AC-04/05/08/15: requirement view, code, comment save, two independent browser processes polling, inert HTML.');
+
+  await a.getByLabel('Статус проверки').selectOption('accepted');
+  await reviewForm(a).getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await b.waitForFunction(() => document.querySelector('#review-box select').value === 'accepted');
+  await b.reload(); await waitComment(b, 'Browser A');
+  await b.waitForFunction(() => document.querySelector('#review-box select').value === 'accepted');
+  console.log('PASS AC-06 (browser reload): saved comment and review restore. Process restart is tested separately.');
+
+  await b.getByLabel('Новое замечание').fill('Несохранённый черновик B');
+  await b.getByLabel('Новое замечание').evaluate(node => { node.focus(); node.setSelectionRange(4, 4); });
+  const scrollBefore = await b.evaluate(() => scrollY);
+  await a.getByLabel('Новое замечание').fill('Вторая запись A');
+  await newForm(a).getByRole('button', { name: 'Добавить замечание' }).click();
+  await waitComment(b, 'Вторая запись A');
+  assert.equal(await b.getByLabel('Новое замечание').inputValue(), 'Несохранённый черновик B');
+  assert.equal(await b.getByLabel('Новое замечание').evaluate(node => document.activeElement === node && node.selectionStart === 4), true);
+  assert.equal(await b.evaluate(() => scrollY), scrollBefore);
+  assert.equal(await newForm(b).getByRole('button', { name: 'Добавить замечание' }).isDisabled(), true);
+  await newForm(b).getByRole('button', { name: /Данные проверены/ }).click();
+  await b.waitForFunction(() => !document.querySelector('#new-comment-slot button[type=submit]').disabled);
+  assert.equal(await newForm(b).getByRole('button', { name: 'Добавить замечание' }).isEnabled(), true);
+  const feedbackFile = path.join(storage.directory(report.sessionId), 'feedback.json'); const before = await readFile(feedbackFile);
+  const next = structuredClone(report); next.revision = 2; next.requirements.shift();
+  await publish(next);
+  await b.getByText('Требование отсутствует в текущем отчёте.', { exact: false }).waitFor();
+  assert.deepEqual(await readFile(feedbackFile), before);
+  assert.match(await b.locator('#review-box').innerText(), /Предыдущая оценка: Принято, Rev 1/);
+  assert.equal(await b.getByLabel('Новое замечание').inputValue(), 'Несохранённый черновик B');
+  assert.equal(await newForm(b).getByRole('button', { name: 'Добавить замечание' }).isDisabled(), true);
+  await a.getByText('Требование отсутствует в текущей ревизии.', { exact: false }).first().waitFor();
+  await a.locator('.comment').first().getByRole('button', { name: 'Редактировать', exact: true }).click();
+  await a.getByLabel('Редактирование замечания').fill('Правка к удалённому требованию');
+  await a.locator('.comment form').getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await waitComment(b, 'Правка к удалённому требованию');
+  await a.locator('.comment').filter({ hasText: 'Правка к удалённому требованию' }).getByRole('button', { name: 'Разрешить', exact: true }).click();
+  await a.locator('.comment.resolved').filter({ hasText: 'Правка к удалённому требованию' }).waitFor();
+  await a.locator('.comment.resolved').getByRole('button', { name: 'Открыть снова', exact: true }).click();
+  await a.locator('.comment.open').filter({ hasText: 'Правка к удалённому требованию' }).waitFor();
+  console.log('PASS AC-10/11/13/14: stale review, removed requirement, draft retained, immutable feedback publication, edit/resolve/reopen.');
+
+  await a.getByRole('button', { name: /R-002/ }).click();
+  // Even an untouched form from Rev 1 requires acknowledgement of Rev 2.
+  assert.equal(await newForm(a).getByRole('button', { name: 'Добавить замечание' }).isDisabled(), true);
+  await newForm(a).getByRole('button', { name: /Данные проверены/ }).click();
+  await a.waitForFunction(() => !document.querySelector('#new-comment-slot button[type=submit]').disabled);
+  await a.getByLabel('Новое замечание').fill('Черновик при ошибке диска'); failWrite = true;
+  await newForm(a).getByRole('button', { name: 'Добавить замечание' }).click();
+  await a.getByText('Результат запроса неизвестен.', { exact: false }).waitFor();
+  assert.equal(await a.getByLabel('Новое замечание').inputValue(), 'Черновик при ошибке диска');
+  assert.equal((await storage.readFeedback(report.sessionId)).comments.some(c => c.text === 'Черновик при ошибке диска'), false);
+  failWrite = false;
+  await newForm(a).getByRole('button', { name: /Данные проверены/ }).click();
+  await newForm(a).getByRole('button', { name: 'Добавить замечание' }).click();
+  await waitComment(a, 'Черновик при ошибке диска');
+  await a.waitForFunction(() => document.querySelector('#new-comment-slot textarea').value === '');
+  await a.getByLabel('Новое замечание').fill('Ответ потерян после записи');
+  let interruptedPosts = 0;
+  await a.route('**/comments', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    interruptedPosts++; await route.fetch(); await route.abort('failed');
+  });
+  await newForm(a).getByRole('button', { name: 'Добавить замечание' }).click();
+  await a.getByText('Результат запроса неизвестен.', { exact: false }).waitFor();
+  await waitComment(a, 'Ответ потерян после записи');
+  assert.equal(interruptedPosts, 1);
+  assert.equal(await a.getByLabel('Новое замечание').inputValue(), 'Ответ потерян после записи');
+  assert.equal(await newForm(a).getByRole('button', { name: 'Добавить замечание' }).isDisabled(), true);
+  assert.equal((await storage.readFeedback(report.sessionId)).comments.filter(c => c.text === 'Ответ потерян после записи').length, 1);
+  await a.unroute('**/comments');
+  console.log('PASS AC-18: write failure and response lost after durable POST preserve drafts and never retry automatically.');
+
+  const second = { ...report, sessionId: 'second', title: 'Вторая независимая задача' };
+  await publish(second);
+  await a.waitForFunction(() => [...document.querySelector('#session-select').options].some(o => o.value === 'second'));
+  let releaseDelayed, markDelayed;
+  const gate = new Promise(resolve => { releaseDelayed = resolve; });
+  const delayed = new Promise(resolve => { markDelayed = resolve; });
+  let intercepted = false;
+  const snapshotUrl = `${base}/api/sessions/${report.sessionId}`;
+  await a.route(snapshotUrl, async route => {
+    if (intercepted) return route.continue();
+    intercepted = true; const response = await route.fetch(); markDelayed(); await gate; await route.fulfill({ response });
+  });
+  await delayed;
+  await a.locator('#session-select').selectOption('second');
+  releaseDelayed();
+  await a.locator('#report-info h1').filter({ hasText: 'Вторая независимая задача' }).waitFor();
+  assert.equal(await a.locator('.comment').count(), 0);
+  await a.unroute(snapshotUrl);
+  await a.locator('#session-select').selectOption(report.sessionId);
+  await a.getByRole('heading', { name: 'Отмена устаревшего поиска', exact: true }).waitFor();
+  assert.equal(await a.getByLabel('Новое замечание').inputValue(), 'Ответ потерян после записи');
+  console.log('PASS delayed polling response is ignored after session change; session drafts remain isolated.');
+
+  protectedServer = createReviewServer({ storage, token: 'browser-test-token-'.padEnd(40, 'x') });
+  protectedServer.listen(0, '127.0.0.1'); await once(protectedServer, 'listening');
+  const protectedPage = await contextB.newPage(); protectedPage.on('pageerror', error => errors.push(error.message));
+  await protectedPage.goto(`http://127.0.0.1:${protectedServer.address().port}/?session=${report.sessionId}`);
+  await protectedPage.getByLabel('Токен доступа к API', { exact: true }).fill('wrong');
+  await protectedPage.getByRole('button', { name: 'Подключиться' }).click();
+  await protectedPage.getByText('Введите токен доступа к API.', { exact: true }).waitFor();
+  await protectedPage.getByLabel('Токен доступа к API', { exact: true }).fill('browser-test-token-'.padEnd(40, 'x'));
+  await protectedPage.getByRole('button', { name: 'Подключиться' }).click();
+  await protectedPage.getByRole('heading', { name: 'Отмена устаревшего поиска', exact: true }).waitFor();
+  assert.equal(new URL(protectedPage.url()).searchParams.has('token'), false);
+  console.log('PASS token entry, invalid token rejection, successful authenticated polling.');
+
+  await a.evaluate(() => window.scrollTo(0, 0));
+  await a.screenshot({ path: path.join(artifacts, 'desktop.png'), fullPage: true });
+  await a.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await a.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await a.screenshot({ path: path.join(artifacts, 'mobile.png'), fullPage: true });
+  assert.deepEqual(errors, []);
+  console.log(`PASS narrow layout and zero browser runtime errors. Screenshots: ${artifacts}`);
+} catch (error) {
+  for (let i = 0; i < browsers.length; i++) {
+    const page = browsers[i].contexts()[0]?.pages()[0];
+    await page?.screenshot({ path: path.join(artifacts, `failure-${i}.png`), fullPage: true }).catch(() => {});
+  }
+  throw error;
+} finally {
+  for (const browser of browsers) await browser.close();
+  if (protectedServer) await closeReviewServer(protectedServer, storage);
+  await closeReviewServer(server, storage);
+  await rm(temp, { recursive: true, force: true });
+}

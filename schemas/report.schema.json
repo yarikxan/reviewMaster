@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:implementation-review:report:v1",
+  "title": "Implementation Review Report v1",
+  "$comment": "Cross-field invariants (unique IDs, snippet ranges and path segments) are checked in server/validation.mjs. UTF-8 document limit: 5 MiB.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "sessionId", "revision", "title", "publishedAt", "requirements"],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "sessionId": { "$ref": "#/$defs/sessionId" },
+    "revision": { "$ref": "#/$defs/positiveInteger" },
+    "title": { "$ref": "#/$defs/title" },
+    "description": { "$ref": "#/$defs/optionalText" },
+    "publishedAt": { "type": "string", "format": "date-time", "pattern": "^\\d{4}-\\d{2}-\\d{2}[Tt]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:[Zz]|[+-]\\d{2}:\\d{2})$" },
+    "git": { "$ref": "#/$defs/git" },
+    "requirements": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "$ref": "#/$defs/requirement" } },
+    "knownLimitations": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/text" } }
+  },
+  "$defs": {
+    "sessionId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+    "requirementId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+    "positiveInteger": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "title": { "type": "string", "maxLength": 200, "pattern": "\\S" },
+    "text": { "type": "string", "maxLength": 20000, "pattern": "\\S" },
+    "optionalText": { "type": "string", "maxLength": 20000 },
+    "git": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "repository": { "type": "string", "maxLength": 1024 },
+        "branch": { "type": "string", "maxLength": 1024 },
+        "baseCommit": { "type": "string", "maxLength": 1024 },
+        "headCommit": { "type": "string", "maxLength": 1024 },
+        "workingTreeDirty": { "type": "boolean" }
+      }
+    },
+    "requirement": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "title", "description", "source", "implementation"],
+      "properties": {
+        "id": { "$ref": "#/$defs/requirementId" },
+        "title": { "$ref": "#/$defs/title" },
+        "description": { "$ref": "#/$defs/text" },
+        "source": { "$ref": "#/$defs/source" },
+        "implementation": { "$ref": "#/$defs/implementation" },
+        "verification": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/verification" } }
+      }
+    },
+    "source": {
+      "type": "object", "additionalProperties": false, "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["user_story", "user_request", "agent_discovered", "mr_review", "human_review"] },
+        "reference": { "type": "string", "maxLength": 2000 },
+        "originalText": { "$ref": "#/$defs/optionalText" }
+      }
+    },
+    "implementation": {
+      "type": "object", "additionalProperties": false, "required": ["status", "summary", "references"],
+      "properties": {
+        "status": { "enum": ["implemented", "partial", "missing"] },
+        "summary": { "$ref": "#/$defs/text" },
+        "rationale": { "$ref": "#/$defs/optionalText" },
+        "references": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/codeReference" } }
+      }
+    },
+    "codeReference": {
+      "type": "object", "additionalProperties": false, "required": ["file", "side"],
+      "dependentRequired": {
+        "startLine": ["endLine", "snippet"],
+        "endLine": ["startLine", "snippet"],
+        "snippet": ["startLine", "endLine"]
+      },
+      "properties": {
+        "file": { "type": "string", "maxLength": 1024, "pattern": "\\S" },
+        "side": { "enum": ["after", "before"] },
+        "symbol": { "type": "string", "maxLength": 1024 },
+        "startLine": { "$ref": "#/$defs/positiveInteger" },
+        "endLine": { "$ref": "#/$defs/positiveInteger" },
+        "snippet": { "type": "string", "minLength": 1, "maxLength": 30000 }
+      }
+    },
+    "verification": {
+      "type": "object", "additionalProperties": false, "required": ["type", "status", "description"],
+      "properties": {
+        "type": { "enum": ["unit_test", "integration_test", "manual", "command", "other"] },
+        "status": { "enum": ["passed", "failed", "not_run"] },
+        "description": { "$ref": "#/$defs/text" },
+        "evidence": { "$ref": "#/$defs/optionalText" }
+      }
+    }
+  }
+}

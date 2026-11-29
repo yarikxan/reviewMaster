@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "sessionId": "pdf-global-search",
+  "revision": 1,
+  "title": "Глобальный поиск по PDF",
+  "description": "Поиск должен работать независимо от текущей страницы документа.",
+  "publishedAt": "2026-11-29T10:00:00Z",
+  "git": {
+    "repository": "demo/frontend",
+    "branch": "feature/pdf-global-search",
+    "workingTreeDirty": true
+  },
+  "requirements": [
+    {
+      "id": "R-001",
+      "title": "Поиск по всем страницам",
+      "description": "Найти совпадения на страницах, которые не отображаются в viewport.",
+      "source": {
+        "kind": "user_story",
+        "reference": "US-42",
+        "originalText": "Поиск должен выполняться по всему документу."
+      },
+      "implementation": {
+        "status": "implemented",
+        "summary": "Текст извлекается через PDF.js для каждой страницы независимо от React-компонента страницы.",
+        "rationale": "Поиск не должен зависеть от жизненного цикла отображаемых страниц.",
+        "references": [
+          {
+            "file": "src/hooks/usePdfSearch.ts",
+            "side": "after",
+            "symbol": "searchDocument",
+            "startLine": 42,
+            "endLine": 46,
+            "snippet": "for (let i = 1; i <= pdf.numPages; i++) {\n  const page = await pdf.getPage(i);\n  const content = await page.getTextContent();\n  pages.push(extractText(content));\n}"
+          }
+        ]
+      },
+      "verification": [
+        {
+          "type": "manual",
+          "status": "not_run",
+          "description": "Найти слово на последней странице, не прокручивая документ."
+        }
+      ]
+    },
+    {
+      "id": "R-002",
+      "title": "Отмена устаревшего поиска",
+      "description": "Новый поисковый запрос не должен перезаписываться результатами старого запроса.",
+      "source": {
+        "kind": "agent_discovered"
+      },
+      "implementation": {
+        "status": "missing",
+        "summary": "Механизм отмены или игнорирования устаревших результатов пока отсутствует.",
+        "references": []
+      }
+    }
+  ],
+  "knownLimitations": [
+    "Производительность на больших документах не измерялась."
+  ]
+}

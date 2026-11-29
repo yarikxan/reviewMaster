@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "sessionId": "pdf-global-search",
+  "version": 2,
+  "updatedAt": "2026-11-29T10:12:00Z",
+  "reviews": [
+    {
+      "requirementId": "R-001",
+      "requirementTitle": "Поиск по всем страницам",
+      "status": "changes_requested",
+      "reviewedRevision": 1,
+      "updatedAt": "2026-11-29T10:12:00Z"
+    }
+  ],
+  "comments": [
+    {
+      "id": "550e8400-e29b-41d4-a716-446655440000",
+      "requirementId": "R-001",
+      "requirementTitle": "Поиск по всем страницам",
+      "reportRevision": 1,
+      "text": "Проверь нагрузку на UI при поиске по документу из 500 страниц.",
+      "status": "open",
+      "createdAt": "2026-11-29T10:10:00Z",
+      "updatedAt": "2026-11-29T10:10:00Z"
+    }
+  ]
+}

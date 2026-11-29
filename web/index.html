@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Implementation Review</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Все отчёты"><span class="brand-icon" aria-hidden="true">&lt;/&gt;</span> Implementation Review</a>
+    <label class="session-label">Отчёт <select id="session-select"><option value="">Все отчёты</option></select></label>
+    <span id="connection" class="connection" role="status">Загрузка…</span>
+  </header>
+  <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+  <form id="token-form" class="token-form" hidden>
+    <label for="token">Токен доступа к API</label>
+    <input id="token" type="password" autocomplete="off" required aria-describedby="token-help">
+    <button type="submit">Подключиться</button>
+    <small id="token-help">Токен хранится только в памяти этой вкладки.</small>
+  </form>
+  <main>
+    <section id="session-home" class="home" aria-labelledby="home-title">
+      <p class="eyebrow">REQUIREMENT-FIRST REVIEW</p>
+      <h1 id="home-title">Отчёты о реализации</h1>
+      <p class="muted">Требования, фактический код и ваши замечания — в одном месте.</p>
+      <div id="session-cards" class="session-cards"></div>
+    </section>
+    <section id="workspace" hidden>
+      <div id="report-info" class="report-info"></div>
+      <div class="review-layout">
+        <aside id="sidebar" class="sidebar" aria-label="Требования отчёта">
+          <div class="sidebar-heading">Требования <span id="progress"></span></div>
+          <nav id="requirement-list" aria-label="Выбор требования"></nav>
+        </aside>
+        <article id="detail" class="detail" aria-label="Проверка требования">
+          <div id="requirement-body"></div>
+          <section class="feedback-section" aria-labelledby="review-heading">
+            <p class="eyebrow">ОБРАТНАЯ СВЯЗЬ</p>
+            <h2 id="review-heading">Моё ревью</h2>
+            <div id="review-box"></div>
+            <h3 id="comments-heading">Замечания</h3>
+            <div id="comments-list"></div>
+            <div id="new-comment-slot"></div>
+          </section>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer>Состояние хранится на сервере · обновление каждые 3 секунды · черновики живут до перезагрузки вкладки</footer>
+</body>
+</html>
