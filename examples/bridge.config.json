@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "serverUrl": "http://127.0.0.1:8765",
+  "codexExecutable": "/absolute/path/to/codex",
+  "allowedRoots": ["/absolute/path/to/projects"],
+  "profiles": { "review": { "sandbox": "workspace-write", "approval": "on-request" } },
+  "registrations": [
+    {
+      "id": "local-codex",
+      "sessionId": "pdf-global-search",
+      "threadId": "00000000-0000-4000-8000-000000000001",
+      "workspace": "/absolute/path/to/projects/example",
+      "profile": "review",
+      "enabled": false,
+      "exclusiveUse": false,
+      "maxIterations": 5
+    }
+  ],
+  "pollMs": 1000,
+  "timeoutMs": 3600000
+}

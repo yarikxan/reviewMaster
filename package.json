@@ -8,6 +8,8 @@
   },
   "scripts": {
     "start": "node server/index.mjs",
+    "ensure": "node scripts/ensure-server.mjs",
+    "bridge": "node bridge/cli.mjs",
     "test": "node --test"
   },
   "dependencies": {

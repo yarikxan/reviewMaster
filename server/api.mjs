@@ -52,8 +52,9 @@ function guardOrigin(req, host, port) {
   if (req.headers.origin !== undefined && req.headers.origin !== url.origin) throw new AppError(403, 'ORIGIN_FORBIDDEN', 'Only same-origin API requests are allowed.');
 }
 function route(pathname) {
+  if (pathname === '/api/health') return { type: 'health', allow: 'GET' };
   if (pathname === '/api/sessions') return { type: 'list', allow: 'GET' };
-  const match = /^\/api\/sessions\/([^/]+)(?:\/(feedback|report|comments|reviews)(?:\/([^/]+))?)?$/.exec(pathname);
+  const match = /^\/api\/sessions\/([^/]+)(?:\/(feedback|report|comments|reviews|workflow|review-submit|submissions|workflow-actions|agent-status)(?:\/([^/]+))?)?$/.exec(pathname);
   if (!match) return undefined;
   let id, target;
   try { id = decodeURIComponent(match[1]); target = match[3] === undefined ? undefined : decodeURIComponent(match[3]); }
@@ -61,6 +62,8 @@ function route(pathname) {
   validateSessionId(id);
   const part = match[2];
   if (!part) return { type: 'snapshot', id, allow: 'GET' };
+  if (['workflow', 'review-submit', 'workflow-actions', 'agent-status'].includes(part) && target === undefined) return { type: part, id, allow: part === 'workflow' ? 'GET' : 'POST' };
+  if (part === 'submissions' && target !== undefined) { validateRouteId(target, 'comment'); return { type: 'submission', id, target, allow: 'GET' }; }
   if (part === 'feedback' && target === undefined) return { type: 'feedback', id, allow: 'GET' };
   if (part === 'report' && target === undefined) return { type: 'report', id, allow: 'PUT' };
   if (part === 'comments') {
@@ -80,11 +83,17 @@ export function createReviewServer({ storage, host = '127.0.0.1', token, logger 
         const r = route(pathname);
         if (!r) throw new AppError(404, 'NOT_FOUND', 'Route not found.');
         if (req.method !== r.allow) { json(res, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Method not supported.' } }, { Allow: r.allow }); return; }
-        if (r.type === 'list') json(res, 200, { sessions: await storage.list() });
-        else if (r.type === 'snapshot') json(res, 200, await storage.read(r.id));
+        if (r.type === 'health') json(res, 200, { service: 'reviewmaster', status: 'ready', apiVersion: 1 });
+        else if (r.type === 'list') json(res, 200, { sessions: await storage.list() });
+        else if (r.type === 'snapshot') json(res, 200, await storage.workflow.snapshot(r.id));
+        else if (r.type === 'workflow') { const { workflow, gate } = await storage.workflow.snapshot(r.id); json(res, 200, { workflow, gate }); }
+        else if (r.type === 'submission') json(res, 200, await storage.workflow.submission(r.id, r.target));
+        else if (r.type === 'review-submit') { const result = await storage.workflow.submit(r.id, await readJson(req, MUTATION_LIMIT)); json(res, result.replayed ? 200 : 201, { submissionId: result.submission.submissionId, workflow: result.workflow, replayed: result.replayed }); }
+        else if (r.type === 'workflow-actions') json(res, 200, { workflow: await storage.workflow.action(r.id, await readJson(req, MUTATION_LIMIT)) });
+        else if (r.type === 'agent-status') json(res, 200, { workflow: await storage.workflow.status(r.id, await readJson(req, MUTATION_LIMIT)) });
         else if (r.type === 'feedback') json(res, 200, await storage.readFeedback(r.id));
         else if (r.type === 'report') {
-          const result = await storage.publishReport(r.id, await readJson(req, DOCUMENT_LIMIT));
+          const result = await storage.publishReport(r.id, await readJson(req, DOCUMENT_LIMIT), { submissionId: req.headers['x-review-submission-id'], runId: req.headers['x-review-run-id'] });
           json(res, result.created ? 201 : 200, { sessionId: result.sessionId, revision: result.revision });
         } else {
           const feedback = await storage.mutateFeedback(r.id, r.type, await readJson(req, MUTATION_LIMIT), r.target);

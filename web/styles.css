@@ -115,6 +115,9 @@ blockquote { border-left: 3px solid #ccd7ea; margin: 12px 0; padding: 8px 14px; 
 .draft-warning button { margin-top: 8px; display: block; }
 .form-result { font-size: 12px; margin: 8px 0 0; color: var(--muted); }
 footer { text-align: center; color: var(--muted); padding: 18px; font-size: 11px; border-top: 1px solid var(--border); }
+.workflow-panel { padding: 20px 28px; border: 1px solid var(--border); border-left: 4px solid #4776ca; background: #f7f9fd; border-radius: 8px; margin: 0 0 22px; }
+.workflow-panel h2 { margin: 0 0 8px; font-size: 19px; }
+.workflow-panel p { margin: 8px 0; overflow-wrap: anywhere; }
 @media (min-width: 1050px) { .sidebar { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; } }
 @media (max-width: 800px) { .topbar { padding: 15px 18px; gap: 12px; } .session-label { margin-left: 0; } .connection { min-width: 0; } .review-layout { grid-template-columns: 235px minmax(0, 1fr); } .detail { padding: 23px 20px; } .report-info { padding: 22px 20px; } }
 @media (max-width: 590px) { .review-layout { display: block; } .sidebar { border-right: 0; border-bottom: 1px solid var(--border); } #requirement-list { max-height: 270px; overflow-y: auto; } .topbar { display: block; } .session-label { margin-top: 14px; } .connection { display: block; margin-top: 12px; } .session-label select { width: 100%; } .notice, .token-form { margin: 12px; } .detail { padding: 24px 16px; } }

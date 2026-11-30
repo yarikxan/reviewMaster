@@ -12,6 +12,8 @@ addFormats(ajv);
 const load = async (name) => JSON.parse(await readFile(new URL(`../schemas/${name}.schema.json`, import.meta.url), 'utf8'));
 const reportCheck = ajv.compile(await load('report'));
 const feedbackCheck = ajv.compile(await load('feedback'));
+const workflowCheck = ajv.compile(await load('workflow'));
+const submissionCheck = ajv.compile(await load('submission'));
 const counter = (minimum) => ({ type: 'integer', minimum, maximum: Number.MAX_SAFE_INTEGER });
 const expected = { expectedFeedbackVersion: counter(0), expectedReportRevision: counter(1) };
 const text = { type: 'string', maxLength: 4000, pattern: '\\S' };
@@ -30,11 +32,26 @@ export function assertSize(value, limit = DOCUMENT_LIMIT) {
   return json;
 }
 
-function checkSchema(check, value) {
+export function checkSchema(check, value) {
   if (!check(value)) throw invalid(check.errors.map(e => {
     const field = e.params.additionalProperty ?? e.params.missingProperty;
     return { path: e.instancePath + (field === undefined ? '' : `/${field.replaceAll('~', '~0').replaceAll('/', '~1')}`), message: e.message };
   }));
+}
+export function compileSchema(schema) { return ajv.compile(schema); }
+export function validateWorkflow(value, id = value?.sessionId) {
+  assertSize(value); checkSchema(workflowCheck, value);
+  requireInvariant(value.sessionId === id, '/sessionId', 'Workflow session mismatch.');
+  requireInvariant(dateMilliseconds(value.updatedAt) >= dateMilliseconds(value.createdAt), '/updatedAt', 'Update precedes creation.');
+  requireInvariant(!['queued', 'reworking'].includes(value.state) || Boolean(value.submissionId && value.iterationId), '/state', 'Active work requires submission and iteration.');
+  return value;
+}
+export const SUBMISSION_LIMIT = 11 * 1024 * 1024;
+export function validateSubmission(value, id = value?.sessionId) {
+  assertSize(value, SUBMISSION_LIMIT); checkSchema(submissionCheck, value);
+  validateReport(value.report, id); validateFeedback(value.feedback, value.report);
+  requireInvariant(value.sessionId === id && value.reportRevision === value.report.revision && value.feedbackVersion === value.feedback.version, '/', 'Snapshot coordinates mismatch.');
+  return value;
 }
 // RFC 3339 permits leap seconds, which Date.parse alone cannot represent.
 export function dateMilliseconds(value) {

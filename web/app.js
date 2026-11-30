@@ -10,6 +10,7 @@ const labels = {
 };
 const state = { session: new URLSearchParams(location.search).get('session') || '', selected: '', snapshot: null, sessions: [], token: '', epoch: 0, saving: false, connected: false };
 const drafts = new Map();
+const pendingSubmissions = new Map();
 let refreshing, refreshEpoch, sessionsRendered = false;
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -95,6 +96,76 @@ function renderInfo() {
     const list = el('ul'); report.knownLimitations.forEach(text => list.append(el('li', '', text))); details.append(list); info.append(details);
   }
 }
+const workflowLabels = {
+  implementing: 'Выполняется реализация', verifying: 'Выполняются проверки', awaiting_review: 'Ожидание человеческого ревью',
+  queued: 'Замечания отправлены, ожидают обработки', reworking: 'Агент исправляет замечания', completed: 'Реализация принята',
+  blocked: 'Требуется вмешательство пользователя', failed: 'Ошибка обработки', cancelled: 'Автоматическое продолжение отменено'
+};
+function hasUnsavedDrafts() {
+  return [...drafts.values()].some(d => d.session === state.session && (d.type === 'new' ? Boolean(d.control.value.trim()) : d.type === 'edit' ? d.control.value !== d.initial : Boolean(d.ctx)));
+}
+function renderWorkflow() {
+  const panel = $('workflow-panel'); panel.replaceChildren();
+  const { workflow: w, gate } = state.snapshot ?? {};
+  if (!w || !gate) return;
+  panel.append(el('h2', '', workflowLabels[w.state]), el('p', 'metadata', `Итерация ${w.iteration} · Rev ${w.reportRevision} · Изменено ${date(w.updatedAt)}`));
+  if (w.submissionId) panel.append(el('p', 'metadata', `Зафиксированное ревью: ${w.submissionId}`));
+  if (w.lastRun) panel.append(el('p', 'metadata', `Последний запуск: ${w.lastRun.outcome}${w.lastRun.code ? ` · ${w.lastRun.code}` : ''}`));
+  if (w.problem) panel.append(el('p', 'warning', w.problem.message));
+  if (['failed', 'cancelled'].includes(w.state)) panel.append(el('p', 'muted', 'Перед повтором проверьте рабочее дерево. Повтор обработает тот же snapshot; изменения исходников не откатываются.'));
+  if (['queued', 'reworking', 'verifying'].includes(w.state)) panel.append(el('p', 'muted', 'Ревью уже зафиксировано. Новые и изменённые замечания сохраняются для следующего человеческого ревью и не входят в текущий snapshot.'));
+  panel.append(el('p', 'muted', w.registration.autoContinue ? `Автоматическое продолжение включено · лимит ${w.registration.maxIterations} итераций. Используйте сессию и рабочее дерево только через Bridge.` : 'Автоматическое продолжение выключено. Доступны ручная публикация и локальный запуск через Review Bridge.'));
+  if (w.cancelRequested) panel.append(el('p', 'warning', 'Запрошено прерывание. Ожидается подтверждение остановки; изменения исходников не откатываются.'));
+  const pending = pendingSubmissions.get(state.session);
+  const actions = el('div', 'actions');
+  if (pending) {
+    const retry = button('Проверить отправку ревью', () => submitDecision(pending.decision)); retry.disabled = state.saving;
+    actions.append(retry); panel.append(el('p', 'warning', 'Ответ на отправку не получен. Повтор использует тот же submissionId и не создаёт вторую итерацию.'));
+  } else if (w.state === 'awaiting_review') {
+    for (const [decision, label] of [['approve', 'Принять реализацию'], ['request_changes', 'Отправить замечания агенту']]) {
+      const reasons = [...gate[decision].reasons];
+      if (hasUnsavedDrafts()) reasons.push('Сохраните или очистите черновики перед завершением ревью.');
+      const action = button(label, () => submitDecision(decision), 'primary'); action.disabled = state.saving || reasons.length > 0;
+      action.title = reasons.join(' '); actions.append(action);
+      if (reasons.length) panel.append(el('p', 'muted', `${label}: ${reasons.join(' ')}`));
+    }
+  }
+  if (w.registration.autoContinue) actions.append(button('Отключить автопродолжение', () => workflowAction('disable')));
+  if (['queued', 'reworking', 'verifying'].includes(w.state)) actions.append(button('Отменить выполнение', () => workflowAction('cancel')));
+  if (['failed', 'blocked', 'cancelled'].includes(w.state) && w.submissionId && w.lastRun?.code !== 'EXECUTION_UNCERTAIN' && !w.publication) actions.append(button('Повторить обработку замечаний', () => workflowAction('retry')));
+  for (const b of actions.children) b.disabled ||= state.saving;
+  panel.append(actions);
+}
+function newSubmissionId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16)); bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+  const hex = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+async function submitDecision(decision) {
+  if (state.saving) return;
+  const session = state.session;
+  let payload = pendingSubmissions.get(session);
+  if (!payload) {
+    if (hasUnsavedDrafts() || !state.snapshot.gate[decision].allowed) return;
+    payload = { decision, ...versions(), submissionId: newSubmissionId() }; pendingSubmissions.set(session, payload);
+  }
+  state.saving = true; state.epoch++; renderWorkflow(); preserveUI(renderFeedback);
+  try {
+    await api(`/api/sessions/${encodeURIComponent(session)}/review-submit`, { method: 'POST', body: JSON.stringify(payload) });
+    pendingSubmissions.delete(session); notice(decision === 'approve' ? 'Реализация принята.' : 'Замечания зафиксированы и отправлены на обработку.');
+  } catch (error) {
+    if (error.status && error.status < 500) pendingSubmissions.delete(session);
+    notice(`Не удалось подтвердить завершение ревью. ${error.message}`, true);
+  } finally { state.saving = false; await refresh(); if (state.snapshot) { renderWorkflow(); preserveUI(renderFeedback); } }
+}
+async function workflowAction(action) {
+  if (state.saving) return;
+  const session = state.session, version = state.snapshot.workflow.version;
+  state.saving = true; state.epoch++; renderWorkflow();
+  try { await api(`/api/sessions/${encodeURIComponent(session)}/workflow-actions`, { method: 'POST', body: JSON.stringify({ action, expectedWorkflowVersion: version }) }); notice('Действие сохранено.'); }
+  catch (error) { notice(`Не удалось выполнить действие: ${error.message}`, true); }
+  finally { state.saving = false; await refresh(); if (state.snapshot) renderWorkflow(); }
+}
 function removedRequirements() {
   const { report, feedback } = state.snapshot;
   const existing = new Set(report.requirements.map(r => r.id)); const removed = new Map();
@@ -158,7 +229,7 @@ function draftForm(type, id, initial = '') {
   if (type === 'review') for (const status of ['pending', 'accepted', 'changes_requested']) control.add(new Option(labels[status], status));
   else { control.maxLength = 8000; control.required = true; control.rows = 3; }
   control.value = initial;
-  control.addEventListener('input', () => { draft.ctx ??= versions(); draft.result.textContent = ''; updateDraft(draft); });
+  control.addEventListener('input', () => { draft.ctx ??= versions(); draft.result.textContent = ''; updateDraft(draft); renderWorkflow(); });
   const actions = el('div', 'actions'); const save = el('button', 'primary', type === 'new' ? 'Добавить замечание' : 'Сохранить'); save.type = 'submit'; draft.save = save; actions.append(save);
   if (type === 'edit') actions.append(button('Отменить', () => { drafts.delete(key); renderFeedback(); }));
   const warning = el('div', 'draft-warning'); draft.warning = warning; warning.hidden = true;
@@ -228,10 +299,13 @@ function renderFeedback() {
 }
 function applySnapshot(snapshot) {
   const old = state.snapshot;
+  snapshot = { ...snapshot, workflow: snapshot.workflow ?? old?.workflow, gate: snapshot.gate ?? old?.gate };
+  if (old?.workflow && snapshot.workflow?.version < old.workflow.version) return;
   if (old && (snapshot.report.revision < old.report.revision || snapshot.feedback.version < old.feedback.version)) return;
   const reportChanged = !old || snapshot.report.revision !== old.report.revision;
   const feedbackChanged = !old || snapshot.feedback.version !== old.feedback.version;
   state.snapshot = snapshot;
+  renderWorkflow();
   if (!state.selected || (!snapshot.report.requirements.some(r => r.id === state.selected) && !removedRequirements().has(state.selected))) state.selected = snapshot.report.requirements[0].id;
   $('workspace').hidden = false; $('session-home').hidden = true;
   if (reportChanged || feedbackChanged) preserveUI(() => {
@@ -293,7 +367,7 @@ async function mutate(draft, method, suffix, fields) {
     return false;
   } finally {
     state.saving = false; draft.busy = false;
-    if (state.snapshot) preserveUI(renderFeedback);
+    if (state.snapshot) { preserveUI(renderFeedback); renderWorkflow(); }
     await refresh();
   }
 }
@@ -308,7 +382,7 @@ async function saveDraft(draft) {
   if (ok) {
     if (draft.type === 'edit') drafts.delete(draft.key);
     else { if (draft.type === 'new') draft.control.value = ''; draft.openedRevision = draft.ctx.expectedReportRevision; draft.ctx = null; draft.blocked = false; draft.uncertain = false; draft.result.textContent = 'Сохранено на сервере.'; }
-    if (draft.session === state.session) preserveUI(renderFeedback);
+    if (draft.session === state.session) { preserveUI(renderFeedback); renderWorkflow(); }
   } else updateDraft(draft);
 }
 function selectRequirement(id) {

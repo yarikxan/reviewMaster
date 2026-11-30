@@ -1,6 +1,12 @@
-# Implementation Review
+# ReviewMaster
 
 Локальный viewer отчётов «требование → реализация → фактический код» с сохраняемыми замечаниями человека. Реализует MVP из `implementation-review-mvp.md`: Node HTTP, JSON-файлы, статический UI без сборки. Агент публикует отчёт через API; браузеры получают актуальное состояние с сервера каждые 3 секунды.
+
+Добавлен итеративный Human-in-the-loop workflow: человек отдельно завершает ревью, замечания фиксируются неизменяемым snapshot, локальный Review Bridge может возобновить сохранённую сессию Codex. Автоматическое продолжение выключено по умолчанию. Ожидание ревью не использует модель. **Реальный Codex resume пока не проверен: установленный CLI не авторизован.** Контракты и fake executor протестированы.
+
+- [Самодостаточный контракт агента, UI и контроллера](AGENT-INTEGRATION.md).
+- [Фоновый запуск, launchd и восстановление](SERVICE-SETUP.md).
+- [Фактические проверки и ограничения](IMPLEMENTATION-REPORT.md).
 
 ## Установка и локальный запуск
 
@@ -13,6 +19,8 @@ npm ci
 npm test
 npm start
 ```
+
+Для отдельного идемпотентного фонового запуска: `node scripts/ensure-server.mjs` (либо `npm run ensure`). Он повторно использует совместимый сервер, проверяет ready и не завершает чужой процесс при занятом порте. При уже установленных зависимостях `node --test` запускает те же тесты без npm wrapper.
 
 Открыть [http://127.0.0.1:8765](http://127.0.0.1:8765). Остановить сервер: Ctrl+C. При SIGINT/SIGTERM сервер прекращает принимать новые подключения и ждёт активные записи; при принудительном завершении процесса обработчик сигнала выполнить невозможно.
 
@@ -72,15 +80,8 @@ npm start
 Публикация и чтение с токеном (bash):
 
 ```bash
-curl --fail-with-body -X PUT \
-  http://127.0.0.1:8765/api/sessions/pdf-global-search/report \
-  -H 'Content-Type: application/json' \
-  -H "Authorization: Bearer $AGENT_REVIEW_TOKEN" \
-  --data-binary @examples/report.json
-
-curl --fail-with-body \
-  http://127.0.0.1:8765/api/sessions/pdf-global-search/feedback \
-  -H "Authorization: Bearer $AGENT_REVIEW_TOKEN"
+node scripts/agent-client.mjs publish ./examples/report.json
+node scripts/agent-client.mjs feedback pdf-global-search
 ```
 
 PowerShell:
@@ -122,20 +123,25 @@ HTTP не шифрует код и токен. Используйте довер
 ~/.agent-review/sessions/session-<sessionId>/
   report.json
   feedback.json
+  workflow.json
+  submissions/<submission-uuid>.json
+  transaction.json  # только незавершённая фиксация нескольких файлов
 ```
 
-Рабочие данные находятся вне установки приложения. Один процесс сервера обслуживает один каталог данных; межпроцессной блокировки нет. Не запускайте два сервера с одним data dir. Не меняйте JSON вручную во время работы: отчёты публикуются через HTTP, feedback меняется через UI/API. Агент может читать feedback непосредственно с диска.
+Рабочие данные находятся вне установки приложения. Один сервер обслуживает один data dir; server.lock исключает второй экземпляр. Promise-очередь дополнена файловыми locks для координации Server и Bridge. Один Bridge с общим пользовательским controlDir выполняет задания последовательно. Не меняйте JSON вручную во время работы. Агент читает отправленный snapshot, live feedback предназначен для текущего человеческого ревью.
 
 Каждая запись: временный файл в том же каталоге → запись → fsync файла → закрытие → rename. Существующий файл не удаляется перед заменой. Первая публикация записывает feedback раньше report. После прерывания разрешается использовать только корректный пустой orphan feedback версии 0; остальные orphan/corrupt данные требуют ручной диагностики при остановленном сервере. Повреждённые данные и отсутствующий feedback опубликованной сессии возвращают 500, не заменяются пустыми. Список также сообщает об ошибке повреждённой сессии.
 
-Аппаратный отказ диска, межфайловая транзакция и полный архив ревизий не гарантируются. Для резервной копии остановите сервер и скопируйте data dir. Не помещайте реальные отчёты, секреты и корпоративный код в Git или внешние сервисы.
+Submission/workflow и report/workflow фиксируются через redo journal и восстанавливаются после crash до чтения. Ошибки восстановления не сбрасывают данные. Файлы fsync перед rename; fsync каталога вызывается на POSIX при поддержке FS, но недоступен на Windows. Аппаратный отказ/потеря питания и полный архив ревизий не гарантируются. Для резервной копии остановите Server и Bridge, проверьте остановку исполнителя и скопируйте data dir и приватный controlDir. Не помещайте реальные отчёты, секреты и корпоративный код в Git или внешние сервисы.
 
 ## Контракт и ревизии
 
-Публичная граница будущего skill:
+Публичная граница skill (полный контракт — AGENT-INTEGRATION.md):
 
 - `schemas/report.schema.json` — Report v1, Draft 2020-12.
 - `schemas/feedback.schema.json` — Feedback v1.
+- `schemas/workflow.schema.json`, `schemas/submission.schema.json` — Workflow/Submission v1.
+- `schemas/bridge-config.schema.json`, `examples/bridge.config.json` — доверенная локальная регистрация.
 - `server/validation.mjs` и разделы 5–7 спецификации — семантика, межполевые проверки и HTTP.
 - `examples/report.json`, `examples/feedback.json` — валидные примеры.
 
@@ -163,13 +169,23 @@ HTTP не шифрует код и токен. Используйте довер
 
 | Метод | Путь | Ответ |
 | --- | --- | --- |
+| GET | `/api/health` | `{service:"reviewmaster",status:"ready",apiVersion:1}`, прежние auth/Host/Origin |
 | GET | `/api/sessions` | `{sessions: [...]}`, publishedAt по убыванию, затем sessionId |
-| GET | `/api/sessions/:sessionId` | Согласованный `{report, feedback}` |
+| GET | `/api/sessions/:sessionId` | Согласованный `{report, feedback, workflow, gate}` |
 | GET | `/api/sessions/:sessionId/feedback` | Полный Feedback |
 | PUT | `/api/sessions/:sessionId/report` | 201 при создании, иначе 200, `{sessionId, revision}` |
 | POST | `/api/sessions/:sessionId/comments` | 201, полный Feedback |
 | PATCH | `/api/sessions/:sessionId/comments/:commentId` | 200, полный Feedback |
 | PUT | `/api/sessions/:sessionId/reviews/:requirementId` | 200, полный Feedback |
+| GET | `/api/sessions/:sessionId/workflow` | `{workflow,gate}` |
+| POST | `/api/sessions/:sessionId/review-submit` | 201 впервые / 200 повтор, `{submissionId,workflow,replayed}` |
+| GET | `/api/sessions/:sessionId/submissions/:uuid` | Immutable Submission v1 |
+| POST | `/api/sessions/:sessionId/workflow-actions` | disable/cancel/retry с expectedWorkflowVersion |
+| POST | `/api/sessions/:sessionId/agent-status` | Только verifying активного run |
+
+В awaiting_review интерфейс предлагает «Принять реализацию» и «Отправить замечания агенту» с причинами блокировки. Комментарий сам по себе агента не запускает. approve требует актуального accepted всех требований и отсутствия open comments; request_changes — открытых содержательных замечаний. Новые замечания во время выполнения относятся к следующему ревью. После новой ревизии человек повторно выставляет оценки и самостоятельно разрешает замечания.
+
+Пример review-submit: `{"decision":"request_changes","expectedReportRevision":1,"expectedFeedbackVersion":2,"submissionId":"11111111-1111-4111-8111-111111111111"}`. Тот же UUID с тем же содержимым идемпотентен; иное содержимое — 409. Подробные примеры, регистрация, manual/automatic режимы, run headers и recovery — в AGENT-INTEGRATION.md.
 
 Каждая мутация feedback требует `expectedFeedbackVersion` и `expectedReportRevision`. Проверка выполняется внутри очереди сессии. Успешное изменение увеличивает version на 1. Неизменяющий PATCH/PUT возвращает прежнюю версию после проверки expected. Пример трёх payload:
 

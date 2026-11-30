@@ -4,6 +4,8 @@ import { homedir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { AppError } from './errors.mjs';
+import { acquireLock } from './locks.mjs';
+import { Workflow, syncDirectory } from './workflow.mjs';
 import { assertSize, DOCUMENT_LIMIT, dateMilliseconds, validateSessionId, validateReport, validateFeedback, validateMutation, validateRouteId } from './validation.mjs';
 
 const storageError = () => new AppError(500, 'STORAGE_ERROR', 'Stored data is missing, invalid, or inaccessible. Check the server data directory; files were not reset.');
@@ -11,7 +13,7 @@ const notFound = (what) => new AppError(404, 'NOT_FOUND', `${what} not found.`);
 async function stat(file) {
   try { return await lstat(file); } catch (e) { if (e.code === 'ENOENT') return undefined; throw e; }
 }
-async function safeDirectory(dir, create = false) {
+export async function safeDirectory(dir, create = false) {
   if (create) {
     try { await mkdir(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; }
   }
@@ -19,20 +21,20 @@ async function safeDirectory(dir, create = false) {
   if (info && (!info.isDirectory() || info.isSymbolicLink())) throw storageError();
   return Boolean(info);
 }
-async function readDocument(file) {
+export async function readDocument(file, limit = DOCUMENT_LIMIT) {
   const info = await stat(file);
   if (!info) return undefined;
-  if (!info.isFile() || info.isSymbolicLink() || info.size > DOCUMENT_LIMIT) throw storageError();
+  if (!info.isFile() || info.isSymbolicLink() || info.size > limit) throw storageError();
   try {
     const bytes = await readFile(file);
-    if (bytes.length > DOCUMENT_LIMIT) throw storageError();
+    if (bytes.length > limit) throw storageError();
     return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
   } catch { throw storageError(); }
 }
 
 // A temporary file is always on the same filesystem. Never unlink the target.
-export async function atomicWrite(file, value, { beforeRename } = {}) {
-  const json = assertSize(value);
+export async function atomicWrite(file, value, { beforeRename, limit = DOCUMENT_LIMIT } = {}) {
+  const json = assertSize(value, limit);
   const temp = path.join(path.dirname(file), `.write-${randomUUID()}.tmp`);
   let handle, created = false;
   try {
@@ -45,6 +47,7 @@ export async function atomicWrite(file, value, { beforeRename } = {}) {
     await handle.close(); handle = undefined;
     await beforeRename?.();
     await rename(temp, file);
+    await syncDirectory(path.dirname(file));
   } finally {
     await handle?.close().catch(() => {});
     if (created) await unlink(temp).catch(e => { if (e.code !== 'ENOENT') throw e; });
@@ -57,17 +60,23 @@ export class Storage {
     this.sessionsDir = path.join(this.dataDir, 'sessions');
     this.writeJson = writeJson;
     this.queues = new Map();
+    this.workflow = new Workflow(this);
   }
   async init() {
     await mkdir(this.dataDir, { recursive: true });
     await safeDirectory(this.dataDir);
     await safeDirectory(this.sessionsDir, true);
+    await safeDirectory(path.join(this.dataDir, 'locks'), true);
     return this;
   }
   directory(id) { validateSessionId(id); return path.join(this.sessionsDir, `session-${id}`); }
   run(id, operation) {
     validateSessionId(id);
-    const result = (this.queues.get(id) ?? Promise.resolve()).then(operation);
+    const result = (this.queues.get(id) ?? Promise.resolve()).then(async () => {
+      await safeDirectory(path.join(this.dataDir, 'locks'));
+      const release = await acquireLock(path.join(this.dataDir, 'locks', `session-${id}.lock`));
+      try { return await operation(); } finally { await release(); }
+    });
     const tail = result.catch(() => {}).finally(() => { if (this.queues.get(id) === tail) this.queues.delete(id); });
     this.queues.set(id, tail);
     return result;
@@ -89,6 +98,7 @@ export class Storage {
   async readUnlocked(id) {
     const dir = await this.prepare(id);
     if (!dir) throw notFound('Session');
+    await this.workflow.recover(id, dir);
     const report = await readDocument(path.join(dir, 'report.json'));
     if (report === undefined) throw notFound('Published session');
     const feedback = await readDocument(path.join(dir, 'feedback.json'));
@@ -108,6 +118,7 @@ export class Storage {
       const item = await this.run(id, async () => {
         const dir = await this.prepare(id);
         if (!dir) return;
+        await this.workflow.recover(id, dir);
         const report = await readDocument(path.join(dir, 'report.json'));
         if (report === undefined) {
           const orphan = await readDocument(path.join(dir, 'feedback.json'));
@@ -126,12 +137,13 @@ export class Storage {
     try { validateFeedback(feedback, { sessionId: id, revision: 1 }); } catch { throw storageError(); }
     if (feedback.version !== 0 || feedback.reviews.length || feedback.comments.length) throw storageError();
   }
-  publishReport(id, input) {
+  publishReport(id, input, context = {}) {
     // Detach caller objects before entering the queue.
     validateSessionId(id); validateReport(input, id);
     const report = structuredClone(input);
     return this.run(id, async () => {
       const dir = await this.prepare(id, true);
+      await this.workflow.recover(id, dir);
       const reportFile = path.join(dir, 'report.json');
       const feedbackFile = path.join(dir, 'feedback.json');
       const current = await readDocument(reportFile);
@@ -145,7 +157,14 @@ export class Storage {
         if (report.revision !== 1) throw new AppError(409, 'REVISION_CONFLICT', 'The first report must have revision 1.');
         if (feedback === undefined) await this.writeJson(feedbackFile, { schemaVersion: 1, sessionId: id, version: 0, updatedAt: new Date().toISOString(), reviews: [], comments: [] });
       }
-      await this.writeJson(reportFile, report);
+      if (current !== undefined) {
+        const workflow = await this.workflow.publication(id, current, report, context);
+        await this.workflow.commit(id, [{ name: 'report.json', value: report }, { name: 'workflow.json', value: workflow }]);
+      } else {
+        if (context.runId || context.submissionId) throw new AppError(409, 'RUN_CONFLICT', 'The first report cannot complete a managed run.');
+        await this.writeJson(reportFile, report);
+        await this.workflow.load(id, report);
+      }
       return { created: current === undefined, sessionId: id, revision: report.revision };
     });
   }

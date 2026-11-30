@@ -96,7 +96,7 @@ test('write error before rename preserves valid target and cleans temp files', a
   const before = await readFile(file); fail = true;
   await assert.rejects(storage.mutateFeedback(report.sessionId, 'comment', { ...expected(), requirementId: 'R-001', text: 'must not save' }));
   assert.deepEqual(await readFile(file), before);
-  assert.deepEqual((await readdir(storage.directory(report.sessionId))).sort(), ['feedback.json', 'report.json']);
+  assert.deepEqual((await readdir(storage.directory(report.sessionId))).sort(), ['feedback.json', 'report.json', 'workflow.json']);
 });
 test('valid JSON with the wrong root type is corruption, never an absent file', async t => {
   const { storage, report } = await setup(t);
