@@ -38,7 +38,11 @@ try {
   const waitComment = (page, text) => page.locator('.comment-text').filter({ hasText: text }).waitFor();
   await Promise.all([a.goto(`${base}/?session=${report.sessionId}`), b.goto(`${base}/?session=${report.sessionId}`)]);
   await a.getByRole('heading', { name: 'Поиск по всем страницам', exact: true }).waitFor();
-  assert.match(await a.locator('pre code').innerText(), /42.*<script>/);
+  assert.match(await a.locator('.diff-cell.after pre code').first().innerText(), /<script>/);
+  assert.equal(await a.locator('.diff-cell.after .line-number').first().innerText(), '42');
+  assert.equal(await a.locator('.diff-file').count(), 1);
+  assert.ok(await a.locator('.diff-highlight').count() > 0);
+  assert.equal(await a.locator('.diff-cell script').count(), 0);
   assert.equal(await a.evaluate(() => window.__xss), undefined);
   await a.screenshot({ path: path.join(artifacts, 'initial-report.png'), fullPage: true });
   await a.getByRole('button', { name: /R-002/ }).click();
@@ -158,6 +162,41 @@ try {
   await protectedPage.getByRole('heading', { name: 'Отмена устаревшего поиска', exact: true }).waitFor();
   assert.equal(new URL(protectedPage.url()).searchParams.has('token'), false);
   console.log('PASS token entry, invalid token rejection, successful authenticated polling.');
+
+  const diffReport = { ...structuredClone(report), sessionId: 'diff-regression', title: 'Проверка сравнения кода', requirements: [structuredClone(report.requirements[0])] };
+  const reference = (file, side, snippet, startLine = 1) => ({ file, side, ...(snippet === undefined ? {} : { snippet, startLine, endLine: startLine + snippet.split('\n').length - 1 }) });
+  diffReport.requirements[0].implementation.references = [
+    reference('alignment.js', 'before', 'start\nremoved\nkeep\nend', 10),
+    reference('alignment.js', 'after', 'start\nkeep\ninserted\nextra\nend', 40),
+    reference('unknown.js', 'after', 'const available = true;'),
+    reference('file-only.js', 'before'),
+    reference('inline.js', 'before', 'const value = oldName;\n<script>window.__diffXss = true</script>'),
+    reference('inline.js', 'after', 'const value = newName;\n<img src=x onerror="window.__diffXss=true">')
+  ];
+  await publish(diffReport);
+  const diffPage = await contextA.newPage(); diffPage.on('pageerror', error => errors.push(error.message));
+  await diffPage.goto(`${base}/?session=${diffReport.sessionId}`);
+  await diffPage.locator('.diff-file').nth(3).waitFor();
+  const aligned = diffPage.locator('.diff-file').first();
+  assert.deepEqual(await aligned.locator('.diff-row:not(.diff-headings)').evaluateAll(rows => rows.map(row => [...row.children].map(cell => cell.querySelector('.line-number')?.textContent ?? null))), [
+    ['10', '40'], ['11', null], ['12', '41'], [null, '42'], [null, '43'], ['13', '44']
+  ]);
+  assert.equal((await aligned.locator('.diff-stats').innerText()).replace(/\s/g, ''), '+2−1');
+  assert.ok(await aligned.locator('.diff-row:not(.diff-headings)').evaluateAll(rows => rows.every(row => [...row.children].every(cell => cell.getBoundingClientRect().height === 24))));
+  assert.match(await diffPage.locator('.diff-file').nth(1).innerText(), /Старая версия: фрагмент не предоставлен/);
+  assert.equal(await diffPage.locator('.diff-file').nth(1).locator('.added,.deleted').count(), 0);
+  assert.match(await diffPage.locator('.diff-file').nth(2).innerText(), /Фрагмент не предоставлен/);
+  assert.deepEqual(await diffPage.locator('.diff-file').nth(3).locator('.diff-row').nth(1).locator('mark').allTextContents(), ['oldName', 'newName']);
+  assert.equal(await diffPage.locator('.diff-cell img,.diff-cell script').count(), 0);
+  assert.equal(await diffPage.evaluate(() => window.__diffXss), undefined);
+  await aligned.locator('summary').click(); assert.equal(await aligned.locator('.diff-scroll').isVisible(), false);
+  await aligned.locator('summary').press('Enter'); assert.equal(await aligned.locator('.diff-scroll').isVisible(), true);
+  await diffPage.screenshot({ path: path.join(artifacts, 'diff-desktop.png'), fullPage: true });
+  await diffPage.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await diffPage.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  assert.ok(await diffPage.locator('.diff-scroll').evaluateAll(nodes => nodes.every(node => node.scrollWidth > node.clientWidth)));
+  await diffPage.screenshot({ path: path.join(artifacts, 'diff-mobile.png'), fullPage: true });
+  console.log('PASS split diff: alignment, source numbers, line/inline highlights, missing versions, collapse, inert HTML and narrow scrolling.');
 
   await a.evaluate(() => window.scrollTo(0, 0));
   await a.screenshot({ path: path.join(artifacts, 'desktop.png'), fullPage: true });

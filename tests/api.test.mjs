@@ -101,7 +101,7 @@ test('configuration rejects insecure LAN and invalid settings', () => {
 test('static shell is public, CSP and no-store applied; arbitrary paths never served', async t => {
   const { base } = await setup(t, { token: 'x'.repeat(32) });
   // Run once UI files exist.
-  for (const file of ['/', '/app.js', '/styles.css']) {
+  for (const file of ['/', '/app.js', '/diff.js', '/diff-view.js', '/styles.css']) {
     const response = await fetch(base + file); assert.equal(response.status, 200);
     assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');

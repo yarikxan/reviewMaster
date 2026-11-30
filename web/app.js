@@ -1,3 +1,5 @@
+import { renderReferences } from './diff-view.js';
+
 const $ = id => document.getElementById(id);
 const labels = {
   user_story: 'User Story', user_request: 'Запрос пользователя', agent_discovered: 'Выявлено агентом', mr_review: 'MR review', human_review: 'Замечание человека',
@@ -134,27 +136,7 @@ function renderRequirement() {
   const implementation = section('Реализация'); implementation.append(badge(r.implementation.status), el('p', '', r.implementation.summary));
   if (r.implementation.rationale !== undefined) implementation.append(el('h3', '', 'Обоснование'), el('p', '', r.implementation.rationale));
   if (r.implementation.status === 'implemented' && !r.implementation.references.length) implementation.append(el('p', 'warning', 'Нет ссылок на код'));
-  for (const ref of r.implementation.references) {
-    const wrapper = el('div', 'reference'); const header = el('div', 'reference-header');
-    header.append(el('code', '', ref.file), badge(ref.side, ref.side));
-    if (ref.symbol !== undefined) header.append(el('code', '', ref.symbol));
-    if (ref.snippet !== undefined) header.append(el('span', 'muted', `${ref.startLine}–${ref.endLine}`));
-    wrapper.append(header);
-    if (ref.snippet === undefined) wrapper.append(el('p', 'muted', 'Фрагмент не предоставлен'));
-    else {
-      if (navigator.clipboard?.writeText) header.append(button('Копировать', async () => {
-        try { await navigator.clipboard.writeText(ref.snippet); notice('Фрагмент скопирован.'); }
-        catch { notice('Не удалось скопировать. Выделите текст и скопируйте вручную.', true); }
-      }));
-      const pre = el('pre'); const code = el('code');
-      let snippet = ref.snippet.replaceAll('\r\n', '\n'); if (snippet.endsWith('\n')) snippet = snippet.slice(0, -1);
-      snippet.split('\n').forEach((line, i) => {
-        const row = el('span', 'code-line'); const number = el('span', 'line-number', String(ref.startLine + i)); number.setAttribute('aria-hidden', 'true');
-        row.append(number, document.createTextNode(line)); code.append(row);
-      }); pre.append(code); wrapper.append(pre);
-    }
-    implementation.append(wrapper);
-  }
+  implementation.append(...renderReferences(r.implementation.references, { git: state.snapshot.report.git, onNotice: notice }));
   body.append(implementation);
   const verification = section('Проверки');
   if (!r.verification?.length) verification.append(el('p', 'muted', 'Сведения о проверках не предоставлены.'));

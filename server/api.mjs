@@ -8,6 +8,8 @@ import { localAddresses, urlHost } from './config.mjs';
 const staticFiles = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
+  ['/diff.js', ['diff.js', 'text/javascript; charset=utf-8']],
+  ['/diff-view.js', ['diff-view.js', 'text/javascript; charset=utf-8']],
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']]
 ]);
 const headers = {

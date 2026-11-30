@@ -32,6 +32,14 @@
             "startLine": 42,
             "endLine": 46,
             "snippet": "for (let i = 1; i <= pdf.numPages; i++) {\n  const page = await pdf.getPage(i);\n  const content = await page.getTextContent();\n  pages.push(extractText(content));\n}"
+          },
+          {
+            "file": "src/hooks/usePdfSearch.ts",
+            "side": "before",
+            "symbol": "searchDocument",
+            "startLine": 42,
+            "endLine": 45,
+            "snippet": "for (const page of visiblePages) {\n  const content = await page.getTextContent();\n  pages.push(extractText(content));\n}"
           }
         ]
       },
