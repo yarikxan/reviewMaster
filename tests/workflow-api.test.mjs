@@ -43,13 +43,16 @@ test('HTTP review gate, immutable snapshot, managed publication identity and no 
   const body = { ...expected, expectedFeedbackVersion: 1, submissionId, decision: 'request_changes' };
   assert.equal((await call('POST', url + '/review-submit', body)).status, 201);
   assert.equal((await call('POST', url + '/review-submit', body)).status, 200);
-  assert.equal((await call('GET', url + '/submissions/' + submissionId)).body.feedback.version, 1);
+  const snapshot = (await call('GET', url + '/submissions/' + submissionId)).body;
+  assert.equal(snapshot.feedback.version, 1); assert.deepEqual(snapshot.report, report);
   const reg = { id: 'opaque', enabled: true }; const job = await storage.workflow.claim(report.sessionId, reg, true);
-  const next = { ...report, revision: 2 };
+  const next = { ...structuredClone(report), revision: 2 };
+  next.requirements[0].context.summary = 'Updated context for the next review.';
   assert.equal((await call('PUT', url + '/report', next)).status, 409);
   assert.equal((await call('POST', url + '/agent-status', { runId: randomUUID(), submissionId, phase: 'verifying' })).status, 409);
   assert.equal((await call('POST', url + '/agent-status', { runId: job.workflow.lastRun.runId, submissionId, phase: 'verifying' })).status, 200);
   assert.equal((await call('PUT', url + '/report', next, { 'X-Review-Run-Id': job.workflow.lastRun.runId, 'X-Review-Submission-Id': submissionId })).status, 200);
+  assert.deepEqual((await call('GET', url + '/submissions/' + submissionId)).body.report, report);
   for (const [method, route, payload] of [
     ['PUT', '/workflow', { state: 'completed' }], ['POST', '/register', { command: 'calc.exe' }],
     ['POST', '/workflow-actions', { action: 'execute', expectedWorkflowVersion: 1, command: 'calc.exe' }],

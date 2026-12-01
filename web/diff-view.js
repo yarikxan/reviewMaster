@@ -1,4 +1,4 @@
-import { buildDiff, pairReferences } from './diff.js';
+import { buildDiff, pairReferences, snippetLines } from './diff.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -25,9 +25,9 @@ function renderCell(line, side) {
 function paneHeader(reference, side, git, onNotice) {
   const header = el('div', `diff-pane-header ${side}`);
   const info = el('div', 'diff-pane-info');
-  const label = el('strong', '', side === 'before' ? 'Старая версия' : 'Новая версия');
+  const label = el('strong', '', side === 'context' ? 'Существующий код' : side === 'before' ? 'Старая версия' : 'Новая версия');
   const meta = [];
-  const commit = side === 'before' ? git?.baseCommit : git?.headCommit;
+  const commit = side === 'context' ? undefined : side === 'before' ? git?.baseCommit : git?.headCommit;
   if (commit) meta.push(commit.slice(0, 12));
   if (reference?.symbol) meta.push(reference.symbol);
   if (reference?.snippet !== undefined) meta.push(`строки ${reference.startLine}–${reference.endLine}`);
@@ -35,7 +35,7 @@ function paneHeader(reference, side, git, onNotice) {
   info.append(label, el('span', 'diff-pane-meta', meta.join(' · '))); header.append(info);
   if (reference?.snippet !== undefined && navigator.clipboard?.writeText) {
     const copy = el('button', 'diff-copy', 'Копировать'); copy.type = 'button';
-    copy.setAttribute('aria-label', side === 'before' ? 'Копировать старую версию' : 'Копировать новую версию');
+    copy.setAttribute('aria-label', side === 'context' ? 'Копировать контекст' : side === 'before' ? 'Копировать старую версию' : 'Копировать новую версию');
     copy.addEventListener('click', async () => {
       try { await navigator.clipboard.writeText(reference.snippet); onNotice('Фрагмент скопирован.'); }
       catch { onNotice('Не удалось скопировать. Выделите текст и скопируйте вручную.', true); }
@@ -43,6 +43,23 @@ function paneHeader(reference, side, git, onNotice) {
     header.append(copy);
   }
   return header;
+}
+
+export function renderContextReferences(references, { onNotice }) {
+  return references.map(reference => {
+    const file = el('details', 'reference context-file'); file.open = true;
+    const summary = el('summary', 'reference-header');
+    summary.append(el('code', 'diff-filename', reference.file)); file.append(summary);
+    file.append(paneHeader(reference, 'context', undefined, onNotice));
+    if (reference.snippet === undefined) {
+      file.append(el('p', 'diff-note', 'Фрагмент не предоставлен в отчёте.')); return file;
+    }
+    const scroll = el('div', 'diff-scroll'); scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region'); scroll.setAttribute('aria-label', `Контекст ${reference.file}`);
+    const code = el('div', 'context-code');
+    snippetLines(reference).forEach((text, i) => code.append(renderCell({ text, number: reference.startLine + i, type: 'context' }, 'context')));
+    scroll.append(code); file.append(scroll); return file;
+  });
 }
 
 export function renderReferences(references, { git, onNotice }) {

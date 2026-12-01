@@ -1,4 +1,4 @@
-import { renderReferences } from './diff-view.js';
+import { renderReferences, renderContextReferences } from './diff-view.js';
 
 const $ = id => document.getElementById(id);
 const labels = {
@@ -204,6 +204,11 @@ function renderRequirement() {
   const source = section('Источник'); source.append(badge('source', labels[r.source.kind]));
   if (r.source.reference !== undefined) source.append(el('p', 'metadata', r.source.reference));
   if (r.source.originalText !== undefined) source.append(el('blockquote', '', r.source.originalText)); body.append(source);
+  if (r.context) {
+    const context = section('Контекст'); context.className = 'requirement-context';
+    context.append(el('p', 'muted', 'Код и решения, существовавшие до изменений.'), el('p', '', r.context.summary));
+    context.append(...renderContextReferences(r.context.references, { onNotice: notice })); body.append(context);
+  }
   const implementation = section('Реализация'); implementation.append(badge(r.implementation.status), el('p', '', r.implementation.summary));
   if (r.implementation.rationale !== undefined) implementation.append(el('h3', '', 'Обоснование'), el('p', '', r.implementation.rationale));
   if (r.implementation.status === 'implemented' && !r.implementation.references.length) implementation.append(el('p', 'warning', 'Нет ссылок на код'));

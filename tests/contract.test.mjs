@@ -12,6 +12,7 @@ test('v1 examples validate without coercion or mutation', () => {
   const original = copy(report);
   validateReport(report); validateFeedback(feedback, report);
   assert.deepEqual(report, original);
+  const legacy = copy(report); legacy.requirements.forEach(r => { delete r.context; }); validateReport(legacy);
   validateMutation('comment', { expectedFeedbackVersion: 0, expectedReportRevision: 1, requirementId: 'R-001', text: 'Замечание' });
   validateMutation('patch', { expectedFeedbackVersion: 0, expectedReportRevision: 1, status: 'resolved' });
   validateMutation('review', { expectedFeedbackVersion: 0, expectedReportRevision: 1, status: 'accepted' });
@@ -24,6 +25,13 @@ for (const [name, mutate] of Object.entries({
   'unknown nested property': r => { r.requirements[0].source.extra = true; },
   'unknown enum': r => { r.requirements[0].implementation.status = 'done'; },
   'null optional': r => { r.description = null; },
+  'null context': r => { r.requirements[0].context = null; },
+  'missing context summary': r => { delete r.requirements[0].context.summary; },
+  'blank context summary': r => { r.requirements[0].context.summary = ' \n'; },
+  'missing context references': r => { delete r.requirements[0].context.references; },
+  'context version side': r => { r.requirements[0].context.references[0].side = 'after'; },
+  'context implementation status': r => { r.requirements[0].context.status = 'implemented'; },
+  'too many context references': r => { r.requirements[0].context.references = Array(31).fill(r.requirements[0].context.references[0]); },
   'missing required': r => { delete r.title; },
   'blank title': r => { r.title = ' \n\t'; },
   'duplicate ID': r => { r.requirements.push(copy(r.requirements[0])); },
@@ -41,8 +49,10 @@ for (const [name, mutate] of Object.entries({
 
 for (const file of ['/etc/passwd', 'C:/file', 'C:file', 'a\\b', '../x', 'a/../b', './a', 'a/./b', 'a//b', 'a/', '//server/x', 'https://host/x', 'a\0b', 'a\u0085b']) {
   test(`reject unsafe path ${JSON.stringify(file)}`, () => {
-    const r = copy(report); r.requirements[0].implementation.references[0].file = file;
-    rejects(() => validateReport(r));
+    for (const section of ['implementation', 'context']) {
+      const r = copy(report); r.requirements[0][section].references[0].file = file;
+      assert.throws(() => validateReport(r), e => e.status === 400 && e.details[0].path === `/requirements/0/${section}/references/0/file`);
+    }
   });
 }
 for (const [name, mutate] of Object.entries({
@@ -53,13 +63,21 @@ for (const [name, mutate] of Object.entries({
   'zero line': ref => { ref.startLine = 0; },
   'unsafe line': ref => { ref.endLine = Number.MAX_SAFE_INTEGER + 1; }
 })) test(`reference rejects ${name}`, () => {
-  const r = copy(report); mutate(r.requirements[0].implementation.references[0]); rejects(() => validateReport(r));
+  for (const section of ['implementation', 'context']) {
+    const r = copy(report); mutate(r.requirements[0][section].references[0]); rejects(() => validateReport(r));
+  }
 });
 test('CRLF, one trailing newline, blank code lines and file-only references', () => {
-  const r = copy(report); const ref = r.requirements[0].implementation.references[0];
-  ref.snippet = ref.snippet.replaceAll('\n', '\r\n') + '\r\n'; validateReport(r);
-  ref.startLine = 1; ref.endLine = 1; ref.snippet = '\n'; validateReport(r);
-  delete ref.snippet; delete ref.startLine; delete ref.endLine; validateReport(r);
+  for (const section of ['implementation', 'context']) {
+    const r = copy(report); const ref = r.requirements[0][section].references[0];
+    ref.snippet = ref.snippet.replaceAll('\n', '\r\n') + '\r\n'; validateReport(r);
+    ref.startLine = 1; ref.endLine = 1; ref.snippet = '\n'; validateReport(r);
+    delete ref.snippet; delete ref.startLine; delete ref.endLine; validateReport(r);
+  }
+});
+test('context can explain prior decisions without code and cannot replace implementation evidence', () => {
+  const r = copy(report); r.requirements[0].context.references = []; validateReport(r);
+  delete r.requirements[0].implementation; rejects(() => validateReport(r));
 });
 for (const [name, mutate] of Object.entries({
   'duplicate comments': f => { f.comments.push(copy(f.comments[0])); },

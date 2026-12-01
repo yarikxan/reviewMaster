@@ -44,10 +44,18 @@ try {
   assert.ok(await a.locator('.diff-highlight').count() > 0);
   assert.equal(await a.locator('.diff-cell script').count(), 0);
   assert.equal(await a.evaluate(() => window.__xss), undefined);
+  const context = a.locator('.requirement-context');
+  await context.getByRole('heading', { name: 'Контекст', exact: true }).waitFor();
+  assert.match(await context.innerText(), /extractText уже существовала/);
+  assert.match(await context.innerText(), /Существующий код/);
+  assert.doesNotMatch(await context.innerText(), /Новая версия|Старая версия|Без сравнения/);
+  assert.deepEqual(await context.locator('.line-number').allTextContents(), ['8', '9', '10']);
+  assert.equal(await context.locator('.diff-stats,.added,.deleted,.before,.after').count(), 0);
   await a.screenshot({ path: path.join(artifacts, 'initial-report.png'), fullPage: true });
   await a.getByRole('button', { name: /R-002/ }).click();
   await a.getByRole('heading', { name: 'Отмена устаревшего поиска', exact: true }).waitFor();
   assert.match(await a.locator('#requirement-body').innerText(), /Не реализовано/);
+  assert.equal(await a.locator('.requirement-context').count(), 0);
   await a.getByRole('button', { name: /R-001/ }).click();
   await a.getByLabel('Новое замечание').fill('<img src=x onerror="window.__xss=true"> Browser A');
   await newForm(a).getByRole('button', { name: 'Добавить замечание' }).click();
@@ -173,6 +181,13 @@ try {
     reference('inline.js', 'before', 'const value = oldName;\n<script>window.__diffXss = true</script>'),
     reference('inline.js', 'after', 'const value = newName;\n<img src=x onerror="window.__diffXss=true">')
   ];
+  diffReport.requirements[0].context = {
+    summary: '<img src=x onerror="window.__contextXss=true"> Existing helpers used by the changed code.',
+    references: [
+      { file: 'alignment.js', symbol: 'existingHelper', startLine: 50, endLine: 51, snippet: '<script>window.__contextXss=true</script>\r\nreturn existingValue;\r\n' },
+      { file: 'existing-config.json' }
+    ]
+  };
   await publish(diffReport);
   const diffPage = await contextA.newPage(); diffPage.on('pageerror', error => errors.push(error.message));
   await diffPage.goto(`${base}/?session=${diffReport.sessionId}`);
@@ -189,6 +204,14 @@ try {
   assert.deepEqual(await diffPage.locator('.diff-file').nth(3).locator('.diff-row').nth(1).locator('mark').allTextContents(), ['oldName', 'newName']);
   assert.equal(await diffPage.locator('.diff-cell img,.diff-cell script').count(), 0);
   assert.equal(await diffPage.evaluate(() => window.__diffXss), undefined);
+  const diffContext = diffPage.locator('.requirement-context');
+  assert.equal(await diffContext.locator('.context-file').count(), 2);
+  assert.deepEqual(await diffContext.locator('.line-number').allTextContents(), ['50', '51']);
+  assert.match(await diffContext.locator('.context-file').nth(1).innerText(), /Фрагмент не предоставлен/);
+  assert.equal(await diffContext.locator('.diff-stats,.added,.deleted,.before,.after,img,script').count(), 0);
+  assert.equal(await diffPage.evaluate(() => window.__contextXss), undefined);
+  await diffContext.locator('summary').first().click(); assert.equal(await diffContext.locator('.diff-scroll').isVisible(), false);
+  await diffContext.locator('summary').first().press('Enter'); assert.equal(await diffContext.locator('.diff-scroll').isVisible(), true);
   await aligned.locator('summary').click(); assert.equal(await aligned.locator('.diff-scroll').isVisible(), false);
   await aligned.locator('summary').press('Enter'); assert.equal(await aligned.locator('.diff-scroll').isVisible(), true);
   await diffPage.screenshot({ path: path.join(artifacts, 'diff-desktop.png'), fullPage: true });
@@ -196,7 +219,7 @@ try {
   assert.equal(await diffPage.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   assert.ok(await diffPage.locator('.diff-scroll').evaluateAll(nodes => nodes.every(node => node.scrollWidth > node.clientWidth)));
   await diffPage.screenshot({ path: path.join(artifacts, 'diff-mobile.png'), fullPage: true });
-  console.log('PASS split diff: alignment, source numbers, line/inline highlights, missing versions, collapse, inert HTML and narrow scrolling.');
+  console.log('PASS split diff and separate unchanged context: alignment, source numbers, highlights, missing snippets, collapse, inert HTML and narrow scrolling.');
 
   await a.evaluate(() => window.scrollTo(0, 0));
   await a.screenshot({ path: path.join(artifacts, 'desktop.png'), fullPage: true });

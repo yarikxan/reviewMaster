@@ -81,15 +81,19 @@ export function validateReport(report, sessionId = report?.sessionId) {
   checkSchema(reportCheck, report);
   requireInvariant(report.sessionId === sessionId, '/sessionId', 'Session identifier does not match route/directory.');
   unique(report.requirements, 'id', '/requirements');
-  report.requirements.forEach((r, i) => r.implementation.references.forEach((ref, j) => {
-    const p = `/requirements/${i}/implementation/references/${j}`;
-    requireInvariant(!/[\\:\u0000-\u001f\u007f-\u009f]/u.test(ref.file) && ref.file.split('/').every(s => s && s !== '.' && s !== '..'), `${p}/file`, 'Expected a safe relative repository path.');
-    if (ref.snippet !== undefined) {
-      const normalized = ref.snippet.replaceAll('\r\n', '\n');
-      const lines = normalized.endsWith('\n') ? normalized.slice(0, -1).split('\n') : normalized.split('\n');
-      requireInvariant(ref.endLine >= ref.startLine && lines.length === ref.endLine - ref.startLine + 1, p, 'Snippet line count does not match the inclusive range.');
+  report.requirements.forEach((r, i) => {
+    for (const section of ['implementation', 'context']) {
+      (r[section]?.references ?? []).forEach((ref, j) => {
+        const p = `/requirements/${i}/${section}/references/${j}`;
+        requireInvariant(!/[\\:\u0000-\u001f\u007f-\u009f]/u.test(ref.file) && ref.file.split('/').every(s => s && s !== '.' && s !== '..'), `${p}/file`, 'Expected a safe relative repository path.');
+        if (ref.snippet !== undefined) {
+          const normalized = ref.snippet.replaceAll('\r\n', '\n');
+          const lines = normalized.endsWith('\n') ? normalized.slice(0, -1).split('\n') : normalized.split('\n');
+          requireInvariant(ref.endLine >= ref.startLine && lines.length === ref.endLine - ref.startLine + 1, p, 'Snippet line count does not match the inclusive range.');
+        }
+      });
     }
-  }));
+  });
   return report;
 }
 export function validateFeedback(feedback, report) {

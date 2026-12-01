@@ -29,8 +29,10 @@ test('AC-01/02/03/05/09/10/11/12/13/14/20: complete publication and feedback API
   assert.deepEqual((await call('GET', '/api/sessions')).body, { sessions: [] });
   assert.equal((await call('PUT', `${url}/report`, report)).status, 201);
   assert.equal((await call('PUT', `${url}/report`, report)).status, 200);
+  assert.deepEqual((await call('GET', url)).body.report, report);
   const original = await readFile(path.join(storage.directory(report.sessionId), 'report.json'));
-  for (const broken of [ { ...report, reviews: [] }, { ...report, requirements: [report.requirements[0], report.requirements[0]] }, { ...report, revision: '1' } ]) {
+  const invalidContext = structuredClone(report); invalidContext.requirements[0].context.references[0].file = '../outside';
+  for (const broken of [ { ...report, reviews: [] }, { ...report, requirements: [report.requirements[0], report.requirements[0]] }, { ...report, revision: '1' }, invalidContext ]) {
     const result = await call('PUT', `${url}/report`, broken); assert.equal(result.status, 400); assert.ok(result.body.error.details[0].path !== undefined);
   }
   assert.deepEqual(await readFile(path.join(storage.directory(report.sessionId), 'report.json')), original);

@@ -42,6 +42,7 @@
         "title": { "$ref": "#/$defs/title" },
         "description": { "$ref": "#/$defs/text" },
         "source": { "$ref": "#/$defs/source" },
+        "context": { "$ref": "#/$defs/context" },
         "implementation": { "$ref": "#/$defs/implementation" },
         "verification": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/verification" } }
       }
@@ -54,7 +55,31 @@
         "originalText": { "$ref": "#/$defs/optionalText" }
       }
     },
+    "context": {
+      "description": "Existing code and decisions that explain the change but were not changed by this task. Do not present these references as implementation changes.",
+      "type": "object", "additionalProperties": false, "required": ["summary", "references"],
+      "properties": {
+        "summary": { "$ref": "#/$defs/text" },
+        "references": { "type": "array", "maxItems": 30, "items": { "$ref": "#/$defs/contextReference" } }
+      }
+    },
+    "contextReference": {
+      "type": "object", "additionalProperties": false, "required": ["file"],
+      "dependentRequired": {
+        "startLine": ["endLine", "snippet"],
+        "endLine": ["startLine", "snippet"],
+        "snippet": ["startLine", "endLine"]
+      },
+      "properties": {
+        "file": { "type": "string", "maxLength": 1024, "pattern": "\\S" },
+        "symbol": { "type": "string", "maxLength": 1024 },
+        "startLine": { "$ref": "#/$defs/positiveInteger" },
+        "endLine": { "$ref": "#/$defs/positiveInteger" },
+        "snippet": { "type": "string", "minLength": 1, "maxLength": 30000 }
+      }
+    },
     "implementation": {
+      "description": "Actual changes made for this requirement, including before/after references where useful. Put unchanged supporting code in requirement.context instead.",
       "type": "object", "additionalProperties": false, "required": ["status", "summary", "references"],
       "properties": {
         "status": { "enum": ["implemented", "partial", "missing"] },

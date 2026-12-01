@@ -20,6 +20,18 @@
         "reference": "US-42",
         "originalText": "Поиск должен выполняться по всему документу."
       },
+      "context": {
+        "summary": "Общая утилита extractText уже существовала и не менялась. Обновлённый поиск использует её для текста каждой страницы.",
+        "references": [
+          {
+            "file": "src/utils/pdfText.ts",
+            "symbol": "extractText",
+            "startLine": 8,
+            "endLine": 10,
+            "snippet": "export function extractText(content) {\n  return content.items.map(item => item.str).join(' ');\n}"
+          }
+        ]
+      },
       "implementation": {
         "status": "implemented",
         "summary": "Текст извлекается через PDF.js для каждой страницы независимо от React-компонента страницы.",
