@@ -88,16 +88,28 @@ async function verifyOrFill(report, repoArg, fill) {
     if (!obj(r) || typeof r.id!=='string' || !requirementPattern.test(r.id) || ids.has(r.id)) die('Invalid or duplicate requirement ID');
     ids.add(r.id);
     if (!obj(r.implementation) || !Array.isArray(r.implementation.references) || r.implementation.references.length>30) die(`Invalid implementation/references for ${r.id}`);
-    for (const ref of r.implementation.references) {
-      if (!obj(ref) || !['before','after'].includes(ref.side)) die('Invalid reference side');
-      const file=safePath(ref.file);
-      const range=own(ref,'startLine') || own(ref,'endLine') || own(ref,'snippet');
-      if (range && (!own(ref,'startLine') || !own(ref,'endLine') || (!fill && !own(ref,'snippet')))) die(`Incomplete snippet/range: ${file}`);
-      const b=ref.side==='after' ? await afterFile(repo,file,range) : beforeFile(repo,report.git?.baseCommit,file,range);
-      if (!range) continue;
-      const exact=extract(b,ref.startLine,ref.endLine,file);
-      if (fill) ref.snippet=exact;
-      else if (ref.snippet!==exact) die(`Source changed or snippet differs: ${file}:${ref.startLine}-${ref.endLine}`);
+    const sections=[['implementation',r.implementation.references]];
+    if (own(r,'context')) {
+      const c=r.context;
+      if (!obj(c) || typeof c.summary!=='string' || !/\S/u.test(c.summary) || len(c.summary)>20000 ||
+          !Array.isArray(c.references) || c.references.length>30) die(`Invalid context/summary/references for ${r.id}`);
+      sections.push(['context',c.references]);
+    }
+    for (const [section,refs] of sections) {
+      for (const ref of refs) {
+        if (!obj(ref)) die(`Invalid ${section} reference`);
+        if (section==='context') {
+          if (own(ref,'side')) die('Context reference must not have side');
+        } else if (!['before','after'].includes(ref.side)) die('Invalid reference side');
+        const file=safePath(ref.file);
+        const range=own(ref,'startLine') || own(ref,'endLine') || own(ref,'snippet');
+        if (range && (!own(ref,'startLine') || !own(ref,'endLine') || (!fill && !own(ref,'snippet')))) die(`Incomplete snippet/range: ${file}`);
+        const b=section==='context' || ref.side==='after' ? await afterFile(repo,file,range) : beforeFile(repo,report.git?.baseCommit,file,range);
+        if (!range) continue;
+        const exact=extract(b,ref.startLine,ref.endLine,file);
+        if (fill) ref.snippet=exact;
+        else if (ref.snippet!==exact) die(`Source changed or snippet differs: ${file}:${ref.startLine}-${ref.endLine}`);
+      }
     }
   }
   if (fill) report.publishedAt=new Date().toISOString();

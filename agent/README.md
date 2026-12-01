@@ -23,9 +23,9 @@ For shells without glob expansion, pass the two .test.mjs paths explicitly. Use 
 - references/contract.md: Report/Feedback v1 and helper commands.
 - references/workflow.md: immutable submission, Bridge and human handoff.
 - references/evals.md: behavior evaluation scenarios.
-- scripts/review.mjs: code extraction, validation, API client and publication.
+- scripts/review.mjs: exact extraction and verification of implementation and context snippets, validation, API client and publication.
 - scripts/baseline.mjs: baseline storage and reconciliation.
 - scripts/*.test.mjs: isolated helper tests.
 - HOOKS.md: optional hook integration design and installation checklist; hook implementation is not bundled.
 
-The bundled skill is the standalone workflow version, before local hook-specific changes. It remains usable without hooks. Do not mix individual files from different skill versions. Real authorized Codex/Bridge smoke testing is a separate step.
+The bundled skill is the standalone workflow version, before local hook-specific changes. It remains usable without hooks. Report v1 now supports optional per-requirement context for unchanged code. Update the complete installed skill and merge the updated AGENTS instructions, not just SKILL.md: the helper also needs context-aware extraction and verification. Do not mix individual files from different skill versions. Real authorized Codex/Bridge smoke testing is a separate step.

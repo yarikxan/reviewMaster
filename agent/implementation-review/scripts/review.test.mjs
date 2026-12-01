@@ -20,7 +20,9 @@ async function fixture(t) {
   const repo=path.join(dir,'repo');await fs.mkdir(repo);
   const git=(...args)=>execFileSync('git',['-C',repo,...args],{stdio:['ignore','pipe','pipe']}).toString().trim();
   git('init');git('config','user.email','fixture@example.invalid');git('config','user.name','Fixture');
-  await fs.writeFile(path.join(repo,'old.js'),'const old = true;\n');git('add','.');git('commit','-m','base');
+  await fs.writeFile(path.join(repo,'old.js'),'const old = true;\n');
+  await fs.writeFile(path.join(repo,'stable.js'),'export const stable = 1;\r\n\r\n');
+  git('add','.');git('commit','-m','base');
   const base=git('rev-parse','HEAD');await fs.unlink(path.join(repo,'old.js'));
   await fs.writeFile(path.join(repo,'new.js'),'const value = 42;\r\n\r\n  use(value);\r\n');
   const draft={schemaVersion:1,sessionId:'fixture',revision:1,title:'Fixture',git:{baseCommit:base,workingTreeDirty:true},requirements:[{id:'R-001',title:'Behavior',description:'Use value',source:{kind:'user_story'},implementation:{status:'implemented',summary:'Uses value',references:[{file:'new.js',side:'after',startLine:1,endLine:2},{file:'old.js',side:'before',startLine:1,endLine:1}]}}]};
@@ -59,6 +61,48 @@ test('prepare does not overwrite existing output; file-only ref and exact source
   await f.prepare();const r=await f.read();assert.equal(Object.hasOwn(r.requirements[0].implementation.references[2],'snippet'),false);
   await assert.rejects(f.prepare(),/EEXIST/);
 });
+test('prepare and verify exact context without side; file-only references and CRLF',async t=>{
+  const f=await fixture(t);
+  f.draft.requirements[0].context={summary:'Existing utility',references:[
+    {file:'stable.js',symbol:'stable',startLine:1,endLine:2},{file:'stable.js'}
+  ]};
+  await f.prepare();
+  const r=await f.read(),refs=r.requirements[0].context.references;
+  assert.equal(refs[0].snippet,'export const stable = 1;\n\n');
+  assert.equal(Object.hasOwn(refs[0],'side'),false);
+  assert.deepEqual(refs[1],{file:'stable.js'});
+  await call(['verify',f.output,'--repo',f.repo]);
+  await fs.writeFile(path.join(f.repo,'stable.js'),'changed\n\n');
+  await assert.rejects(call(['verify',f.output,'--repo',f.repo]),/Source changed or snippet differs/);
+});
+test('invalid context references are rejected without app schema',async t=>{
+  const f=await fixture(t),r=f.draft.requirements[0];
+  for(const context of [null,{summary:' ',references:[]},{summary:'Existing'},{summary:'Existing',references:Array.from({length:31},()=>({file:'stable.js'}))}]){
+    r.context=context;
+    await assert.rejects(f.prepare(),/Invalid context\/summary\/references/);
+  }
+  r.context={summary:'Existing',references:[{file:'stable.js',side:'after'}]};
+  await assert.rejects(f.prepare(),/Context reference must not have side/);
+  r.context.references=[{file:'../draft.json'}];
+  await assert.rejects(f.prepare(),/Unsafe repository-relative/);
+  r.context.references=[{file:'stable.js',startLine:1}];
+  await assert.rejects(f.prepare(),/Incomplete snippet\/range/);
+  r.context.references=[{file:'stable.js',startLine:1,endLine:99}];
+  await assert.rejects(f.prepare(),/Range outside source/);
+  r.context.references=[{file:'old.js'}];
+  await assert.rejects(f.prepare(),/ENOENT/);
+});
+test('text-only context and legacy reports without context are valid',async t=>{
+  const f=await fixture(t);
+  f.draft.requirements[0].context={summary:'Existing design',references:[]};
+  await f.prepare();
+  const r=await f.read();
+  assert.deepEqual(r.requirements[0].context,f.draft.requirements[0].context);
+  await call(['verify',f.output,'--repo',f.repo]);
+  delete r.requirements[0].context;
+  await fs.writeFile(f.output,JSON.stringify(r));
+  await call(['verify',f.output,'--repo',f.repo]);
+});
 async function mock(t,{current=null,version=0,mode='ok'}={}) {
   const token='test-token-'+'x'.repeat(32),calls=[];
   const feedback={schemaVersion:1,sessionId:'fixture',version,reviews:[],comments:[]};
@@ -86,6 +130,17 @@ test('publication confirms actual server snapshot and identical retry performs n
   const first=JSON.parse((await publish(f,m)).stdout);assert.equal(first.confirmed,true);
   const second=JSON.parse((await publish(f,m)).stdout);assert.equal(second.idempotent,true);
   assert.deepEqual(m.calls.map(c=>c[0]),['GET','PUT','GET','GET']);
+});
+test('publish checks context before network requests and preserves valid context',async t=>{
+  const f=await fixture(t);
+  f.draft.requirements[0].context={summary:'Existing utility',references:[{file:'stable.js',startLine:1,endLine:1}]};
+  await f.prepare();const m=await mock(t);
+  await fs.writeFile(path.join(f.repo,'stable.js'),'changed\n');
+  await assert.rejects(publish(f,m),/Source changed or snippet differs/);
+  assert.equal(m.calls.length,0);
+  await fs.writeFile(path.join(f.repo,'stable.js'),'export const stable = 1;\r\n\r\n');
+  assert.equal(JSON.parse((await publish(f,m)).stdout).confirmed,true);
+  assert.deepEqual(JSON.parse((await call(['get','fixture'],m.env)).stdout).report,await f.read());
 });
 test('update requires matching feedback version; server conflict stops after one PUT',async t=>{
   const f=await fixture(t);await f.prepare();const prior=await f.read();

@@ -18,13 +18,25 @@ node /path/to/skill/scripts/review.mjs verify /private/tmp/report.json --repo /p
 node /path/to/skill/scripts/review.mjs publish /private/tmp/report.json --repo /path/to/reviewed-repo --app-dir /path/to/viewer --expected-feedback 3
 ```
 
-`prepare`: draft is Report v1 except `publishedAt` and `snippet` may be omitted. For ranged references supply `file`, `side`, `startLine`, `endLine`, optional `symbol`. It materializes snippets from files (after) or from the resolved full `git.baseCommit` (before), assigns UTC publication time, checks size/core invariants, validates against the actual schema if accessible and writes a new file without overwriting existing files. File-only references must have neither bounds nor snippet. It rejects missing/unsafe paths, invalid ranges, symlinks, invalid UTF-8 for snippets, oversized inputs; it is not a general code search or secret scanner. If the source is too large or sensitive, select file-only references and explain the limitation. `verify` compares every ranged snippet against its selected source and runs the same checks without writing. It does not detect modifications outside cited ranges, validate the semantic reasoning or scan for secrets; the agent must recheck the relevant Git state and scope. `publish` verifies, reads current server state, checks revision and appropriate expected feedback version, sends a single PUT (with submission/run headers for remediation), and confirms with GET. In managed mode it additionally checks workflow publication metadata. It does not write feedback. `--expected-feedback` is the actual version used to analyze feedback, not a version guessed from the report revision; use it for updates, omit for new sessions. For submitted remediation it must equal the immutable submission.feedbackVersion, even if live feedback advances. For ordinary updates it is only a preflight check, not an atomic server condition. If the publication may have succeeded but confirmation failed, GET and compare structurally before taking any further action. The prepared report is kept; don't regenerate `publishedAt` when retrying the exact same publication after confirming it did not arrive. Do not publish if the code has changed since preparation. Inspect for secrets before publishing. The helper never installs packages.
+`prepare`: draft is Report v1 except `publishedAt` and `snippet` may be omitted. For ranged implementation references supply `file`, `side`, `startLine`, `endLine`, optional `symbol`; context references omit `side`. It materializes snippets from current files (after and context) or from the resolved full `git.baseCommit` (before), assigns UTC publication time, checks size/core invariants, validates against the actual schema if accessible and writes a new file without overwriting existing files. File-only references must have neither bounds nor snippet. It rejects missing/unsafe paths, invalid ranges, symlinks, invalid UTF-8 for snippets, oversized inputs; it is not a general code search or secret scanner. If the source is too large or sensitive, select file-only references and explain the limitation. `verify` compares every ranged snippet against its selected source and runs the same checks without writing. It does not detect modifications outside cited ranges, validate the semantic reasoning or scan for secrets; the agent must recheck the relevant Git state and scope. `publish` verifies, reads current server state, checks revision and appropriate expected feedback version, sends a single PUT (with submission/run headers for remediation), and confirms with GET. In managed mode it additionally checks workflow publication metadata. It does not write feedback. `--expected-feedback` is the actual version used to analyze feedback, not a version guessed from the report revision; use it for updates, omit for new sessions. For submitted remediation it must equal the immutable submission.feedbackVersion, even if live feedback advances. For ordinary updates it is only a preflight check, not an atomic server condition. If the publication may have succeeded but confirmation failed, GET and compare structurally before taking any further action. The prepared report is kept; don't regenerate `publishedAt` when retrying the exact same publication after confirming it did not arrive. Do not publish if the code has changed since preparation. Inspect for secrets before publishing. The helper never installs packages.
 
 `get` prints the full current `{report, feedback, workflow, gate}` snapshot (legacy servers omit workflow/gate) to stdout, so redirect to a private local file if needed. `list` prints session metadata. A 404 for a known session lookup is not permission to overwrite another task. The helper restricts HTTP targets to loopback or an explicitly configured private IPv4, rejects credentials/paths/query/redirects, and does not discover or contact other servers. If viewer is bound to an explicit LAN address, set `REVIEWMASTER_URL` to that known address. Optional skill-only `REVIEWMASTER_VIEWER_URL` is a trusted configured LAN browser origin; it changes the displayed link, not the API target, and does not prove remote reachability. The viewer's documented curl/PowerShell commands can be used if the helper is unavailable; still extract snippets deterministically and validate against the contract.
 
 ## Local requirements baseline (skill-only)
 
 See [baseline.md](baseline.md). `baseline-create`, `baseline-get` and `baseline-append` are local helper operations, not viewer endpoints. The baseline uses the configured `AGENT_REVIEW_DATA_DIR` (default `~/.agent-review`), outside the reviewed repository and separate from `sessions/`. It is not a Report v1 field and never goes into a PUT body. The helper checks matching IDs, titles, descriptions, sources and recorded Git comparison base on prepare/verify/publish when a baseline exists; a legacy report without baseline receives a warning for backwards compatibility, but the skill must capture or reconstruct a baseline before publishing. Acceptance criteria and scope authorization are still semantic checks by the agent.
+
+## Mandatory separation of implementation and context
+
+Report v1 now supports optional `requirements[].context: {summary, references}` (schemaVersion remains 1). Implementation summary and references must describe **actual attributable task changes only**. Before selecting each fragment, inspect its actual diff against the original task comparison base, including task commits, staged/unstaged/untracked changes; exclude pre-existing dirty changes. A changed file alone is not proof that a cited symbol changed. Use `git diff --no-ext-diff --unified=0 <resolved-base-commit> -- <relative-file>` to locate tracked changed ranges, then inspect source and scope (including moves/renames). Do not guess attribution when baseline evidence is insufficient; disclose uncertainty.
+
+- Changed imports, calls, wiring, definitions, tests and configuration: implementation references with actual `side: "before"` / `"after"` as applicable. Include only necessary adjacent unchanged lines. Removed code uses before; do not fabricate an after snapshot.
+- Relevant existing unchanged helpers, contracts, dependencies, tests or decisions: context summary and references, even if they are in a changed file. Context references have `file`, optional `symbol`, and optional inclusive `startLine`, `endLine`, `snippet` (all three together in prepared reports). **No side field**. Context snippets come from current source. Both summary (nonblank) and references (0–30) are required when context exists; omit the block if unnecessary.
+- Example: replacing a local formatter with an existing shared formatter: implementation contains changed import/call and removed local definition; context contains the unchanged shared formatter. Say reused, not created. If the shared formatter was itself modified, show its changed range in implementation.
+- If a requirement was already satisfied, explicitly say no change was necessary, use empty implementation references when appropriate, and cite existing evidence as context. Do not invent before/after pairs. Actual test execution remains verification.
+- In every revision use the original task baseline, not the preceding report: earlier task changes still present remain implementation. Reclassify inaccurate references from previous reports; do not hide real changes in context.
+
+Before publishing, audit every implementation reference for an attributable change within the cited range or actual file-level operation; move relevant unchanged standalone fragments into context and correct misleading summaries. Verify context relevance and absence of task changes. Context does not count toward reverse change coverage. Exact snippet/schema validation alone does not establish attribution.
 
 ## Normative fields and invariants
 
@@ -40,7 +52,7 @@ See [baseline.md](baseline.md). `baseline-create`, `baseline-get` and `baseline-
 - Все даты: строки RFC 3339 `date-time`, timezone обязателен; сервер генерирует их в UTC (`new Date().toISOString()`). Время публикации формирует агент/публикатор и оно не используется для определения порядка ревизий.
 - Все целочисленные счётчики и номера строк должны быть безопасными целыми числами JS (`Number.isSafeInteger`), с нижней границей из таблиц ниже.
 - Все обязательные текстовые поля, кроме фрагмента кода, должны содержать хотя бы один непробельный символ. Ограничения длины и размера применять до записи.
-- Рекомендуемые границы MVP: заголовок 200 символов, описание/summary/rationale/originalText 20 000, source.reference 2 000, путь и symbol 1 024, snippet 30 000, текст комментария 4 000, 200 требований, 30 ссылок на код и 20 verification-записей на требование, 1 000 комментариев и 1 000 review-записей на сессию. Максимум 5 MiB на документ отчёта или feedback в UTF-8, 64 KiB на запрос изменения feedback. Закрепить ограничения в схемах и HTTP/storage-валидации; для optional verification.evidence, knownLimitations и source/verification текста использовать соответствующий текстовый лимит 20 000, для knownLimitations — максимум 50 элементов.
+- Рекомендуемые границы MVP: заголовок 200 символов, описание/summary/rationale/originalText 20 000, source.reference 2 000, путь и symbol 1 024, snippet 30 000, текст комментария 4 000, 200 требований, по 30 ссылок на код в implementation и context и 20 verification-записей на требование, 1 000 комментариев и 1 000 review-записей на сессию. Максимум 5 MiB на документ отчёта или feedback в UTF-8, 64 KiB на запрос изменения feedback. Закрепить ограничения в схемах и HTTP/storage-валидации; для optional verification.evidence, knownLimitations и source/verification текста использовать соответствующий текстовый лимит 20 000, для knownLimitations — максимум 50 элементов.
 
 ### 5.2. `report.schema.json`
 
@@ -68,7 +80,8 @@ See [baseline.md](baseline.md). `baseline-create`, `baseline-get` and `baseline-
 | `title` | string | Да | Короткое название |
 | `description` | string | Да | Требование к ожидаемому поведению, а не пересказ реализации |
 | `source` | RequirementSource | Да | Происхождение требования |
-| `implementation` | Implementation | Да | Текущая оценка реализации агентом |
+| `context` | Context | Нет | Существовавший неизменённый код и решения |
+| `implementation` | Implementation | Да | Фактические изменения задачи и текущая оценка |
 | `verification` | Verification[] | Нет | Сведения о проверках, если есть |
 
 `RequirementSource`:
@@ -88,7 +101,7 @@ See [baseline.md](baseline.md). `baseline-create`, `baseline-get` and `baseline-
 | `status` | enum | Да | `implemented`, `partial`, `missing` |
 | `summary` | string | Да | Что фактически реализовано или чего не хватает |
 | `rationale` | string | Нет | Почему выбран подход, существенные компромиссы |
-| `references` | CodeReference[] | Да | Файлы и фрагменты, относящиеся к требованию; допустим пустой массив |
+| `references` | CodeReference[] | Да | Фактически изменённые задачей файлы и фрагменты; допустим пустой массив |
 
 `CodeReference`:
 
@@ -148,6 +161,10 @@ See [baseline.md](baseline.md). `baseline-create`, `baseline-get` and `baseline-
         "kind": "user_story",
         "reference": "US-42",
         "originalText": "Поиск должен выполняться по всему документу."
+      },
+      "context": {
+        "summary": "Утилита extractText уже существовала и не менялась.",
+        "references": [{"file": "src/utils/pdfText.ts", "symbol": "extractText"}]
       },
       "implementation": {
         "status": "implemented",
