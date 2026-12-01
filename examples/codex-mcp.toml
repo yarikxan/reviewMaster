@@ -1,0 +1,11 @@
+# Example only: merge separately after isolated real Codex tests. No secrets here.
+[mcp_servers.reviewmaster]
+command = "/absolute/path/to/node"
+args = ["/absolute/path/to/ReviewMaster/mcp/index.mjs"]
+env_vars = ["REVIEWMASTER_URL", "REVIEWMASTER_VIEWER_URL", "AGENT_REVIEW_TOKEN", "AGENT_REVIEW_DATA_DIR", "AGENT_REVIEW_HOST", "AGENT_REVIEW_PORT", "REVIEWMASTER_WORKSPACE", "REVIEWMASTER_WORKSPACES", "REVIEWMASTER_ARTIFACT_DIR", "REVIEWMASTER_SESSION_ID", "REVIEWMASTER_SUBMISSION_ID", "REVIEWMASTER_RUN_ID", "REVIEWMASTER_SNAPSHOT_PATH", "REVIEWMASTER_TASK_ID", "REVIEWMASTER_THREAD_ID", "REVIEWMASTER_TURN_ID", "REVIEWMASTER_INTEGRATION_MODE"]
+startup_timeout_sec = 10
+tool_timeout_sec = 120
+# Keep run/session/workspace identity out of static env: Bridge supplies it at resume.
+# For ordinary sessions set REVIEWMASTER_WORKSPACE and REVIEWMASTER_ARTIFACT_DIR in
+# the trusted launcher. Global multi-repo installations may use a JSON array in
+# REVIEWMASTER_WORKSPACES instead; calls then select an exactly allowlisted workspace.

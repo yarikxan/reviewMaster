@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "integrationMode": "cli",
   "serverUrl": "http://127.0.0.1:8765",
   "codexExecutable": "/absolute/path/to/codex",
   "allowedRoots": ["/absolute/path/to/projects"],

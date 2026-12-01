@@ -1,0 +1,2196 @@
+{
+  "contractVersion": 1,
+  "tools": [
+    {
+      "name": "health",
+      "description": "Check ReviewMaster compatibility.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "service": {
+                "const": "reviewmaster"
+              },
+              "status": {
+                "const": "ready"
+              },
+              "apiVersion": {
+                "const": 1
+              }
+            },
+            "required": [
+              "service",
+              "status",
+              "apiVersion"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "None",
+      "states": "Any",
+      "retry": "Safe",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "ensure_server",
+      "description": "Ensure trusted local ReviewMaster is ready.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {},
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "service": {
+                "const": "reviewmaster"
+              },
+              "status": {
+                "const": "ready"
+              },
+              "apiVersion": {
+                "const": 1
+              }
+            },
+            "required": [
+              "service",
+              "status",
+              "apiVersion"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "May launch configured local application",
+      "states": "Any",
+      "retry": "Idempotent health/startup lock",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "list_sessions",
+      "description": "List session metadata, with explicit pagination.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991,
+            "default": 0
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 20
+          }
+        },
+        "required": []
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessions": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "publishedAt": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096
+                    },
+                    "feedbackVersion": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "requirementCount": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "sessionId",
+                    "title",
+                    "revision",
+                    "publishedAt",
+                    "feedbackVersion",
+                    "requirementCount"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextOffset": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "sessions",
+              "total"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "None",
+      "states": "Any",
+      "retry": "Safe; list may change",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "get_session",
+      "description": "Read metadata or export exact session sections.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "view": {
+            "enum": [
+              "metadata",
+              "report",
+              "feedback",
+              "workflow",
+              "snapshot"
+            ],
+            "default": "metadata"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "feedbackVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "workflowState": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "requirementCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "artifact": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "path",
+                  "bytes",
+                  "sha256"
+                ]
+              }
+            },
+            "required": [
+              "sessionId",
+              "revision",
+              "feedbackVersion",
+              "workflowState",
+              "requirementCount"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Snapshot view writes private artifact",
+      "states": "Any",
+      "retry": "Safe; new snapshot may differ",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "create_baseline",
+      "description": "Persist original requirements before implementation.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "draftPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "draftPath"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "baselineVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "receiptPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "const": "succeeded"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "baselinePath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "captureMode": {
+                "enum": [
+                  "pre_implementation",
+                  "retrospective"
+                ]
+              }
+            },
+            "required": [
+              "sessionId",
+              "baselineVersion",
+              "receiptPath",
+              "operationStatus",
+              "fingerprint",
+              "baselinePath",
+              "captureMode"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Immutable baseline plus receipt journal",
+      "states": "New local baseline; no managed run",
+      "retry": "On conflict read baseline; never replace",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "get_baseline",
+      "description": "Read baseline metadata or export complete inventory.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "includeSnapshot": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "baselineVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "captureMode": {
+                "enum": [
+                  "pre_implementation",
+                  "retrospective"
+                ]
+              },
+              "requirementCount": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "artifact": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "path",
+                  "bytes",
+                  "sha256"
+                ]
+              }
+            },
+            "required": [
+              "sessionId",
+              "baselineVersion",
+              "captureMode",
+              "requirementCount"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Optional private artifact",
+      "states": "Existing baseline",
+      "retry": "Safe",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "append_baseline",
+      "description": "Append one obligation or authorized amendment.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "changePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "expectedBaselineVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "sessionId",
+          "changePath",
+          "expectedBaselineVersion"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "baselineVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "receiptPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "const": "succeeded"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "sessionId",
+              "baselineVersion",
+              "receiptPath",
+              "operationStatus",
+              "fingerprint"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Exclusive append and receipts",
+      "states": "Existing matching baseline; managed run must remain active",
+      "retry": "Reread version on conflict; do not blind retry",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "prepare_report",
+      "description": "Fill exact evidence and validate a private report.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "draftPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "reportPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "draftPath",
+          "reportPath"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "receiptPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "const": "succeeded"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "prepared": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "sessionId",
+              "revision",
+              "receiptPath",
+              "operationStatus",
+              "fingerprint",
+              "prepared"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Exclusive report file and receipts",
+      "states": "Matching persisted baseline; active managed run if present",
+      "retry": "Output is never overwritten; choose new path deliberately",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "verify_report",
+      "description": "Verify baseline, Report v1 and actual evidence.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reportPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "reportPath"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "receiptPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "const": "succeeded"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "verifiedEvidence": {
+                "const": true
+              }
+            },
+            "required": [
+              "sessionId",
+              "revision",
+              "receiptPath",
+              "operationStatus",
+              "fingerprint",
+              "verifiedEvidence"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Receipt journal",
+      "states": "Matching baseline; active managed run if present",
+      "retry": "Safe on stable Git state",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "publish_report",
+      "description": "Publish verified report and confirm saved snapshot.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "reportPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "workspace": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "expectedFeedbackVersion": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reportPath"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "receiptPath": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "const": "succeeded"
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "confirmed": {
+                "const": true
+              },
+              "idempotent": {
+                "type": "boolean"
+              },
+              "feedbackVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "analyzedFeedbackVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "liveFeedbackNewerThanSubmission": {
+                "type": "boolean"
+              },
+              "feedbackChangedSincePreflight": {
+                "type": "boolean"
+              },
+              "workflowState": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "submissionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "runId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "viewerUrl": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              }
+            },
+            "required": [
+              "sessionId",
+              "revision",
+              "confirmed",
+              "feedbackVersion",
+              "workflowState",
+              "viewerUrl",
+              "receiptPath",
+              "operationStatus",
+              "fingerprint"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Report/workflow transaction and receipts",
+      "states": "New revision 1; ordinary awaiting_review/completed; manual queued; managed reworking/verifying",
+      "retry": "Identical payload only; reconcile uncertain result with GET; never bump revision automatically",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "get_submission",
+      "description": "Read immutable review metadata and optional exact snapshot.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "includeSnapshot": {
+            "type": "boolean",
+            "default": false
+          }
+        },
+        "required": [
+          "sessionId",
+          "submissionId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "submissionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "reportRevision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "feedbackVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "decision": {
+                "enum": [
+                  "request_changes",
+                  "approve"
+                ]
+              },
+              "openCommentCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "artifact": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "path",
+                  "bytes",
+                  "sha256"
+                ]
+              }
+            },
+            "required": [
+              "sessionId",
+              "submissionId",
+              "reportRevision",
+              "feedbackVersion",
+              "decision",
+              "openCommentCount"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Optional private artifact",
+      "states": "Existing immutable submission; read does not authorize edits",
+      "retry": "Safe",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "resume_context",
+      "description": "Check exact authorization before repair edits.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "sessionId",
+          "submissionId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "alreadyPublished": {
+                "type": "boolean"
+              },
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "workflowState": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "expectedNextRevision": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "submissionId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "feedbackVersion": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "artifact": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "path",
+                  "bytes",
+                  "sha256"
+                ]
+              }
+            },
+            "required": [
+              "alreadyPublished",
+              "sessionId",
+              "workflowState"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Writes authorized immutable snapshot privately",
+      "states": "Manual nonautomatic inactive queued; managed active exact run",
+      "retry": "Recheck before edits; alreadyPublished means stop",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    },
+    {
+      "name": "mark_verifying",
+      "description": "Mark the trusted active managed iteration verifying.",
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "contractVersion": {
+            "const": 1
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+              },
+              "state": {
+                "const": "verifying"
+              }
+            },
+            "required": [
+              "sessionId",
+              "state"
+            ]
+          },
+          "error": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string",
+                "pattern": "^[A-Z0-9_]+$"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "operationStatus": {
+                "enum": [
+                  "failed",
+                  "uncertain"
+                ]
+              },
+              "serverConfirmed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ]
+          }
+        },
+        "required": [
+          "contractVersion",
+          "ok"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "ok": {
+                "const": true
+              }
+            },
+            "required": [
+              "result"
+            ],
+            "not": {
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "properties": {
+              "ok": {
+                "const": false
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "not": {
+              "required": [
+                "result"
+              ]
+            }
+          }
+        ]
+      },
+      "sideEffects": "Workflow version/state transition",
+      "states": "Active exact managed reworking/verifying without publication/cancellation",
+      "retry": "Idempotent while active, before publication",
+      "errors": [
+        "ACCESS_DENIED",
+        "VALIDATION_FAILED",
+        "NOT_FOUND",
+        "CONFLICT",
+        "CONTEXT_REJECTED",
+        "SERVER_UNAVAILABLE",
+        "INCOMPATIBLE_SERVER",
+        "FEEDBACK_CONFLICT",
+        "REVISION_CONFLICT",
+        "RUN_CONFLICT",
+        "RUN_CANCELLED",
+        "SUBMISSION_CONFLICT",
+        "PUBLICATION_UNCERTAIN",
+        "RECEIPT_WRITE_FAILED",
+        "RESULT_TOO_LARGE",
+        "HTTP_ERROR",
+        "INTERNAL_ERROR"
+      ]
+    }
+  ]
+}

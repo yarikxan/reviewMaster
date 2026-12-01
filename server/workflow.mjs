@@ -153,6 +153,7 @@ export class Workflow {
   async publication(id, current, report, context = {}) {
     const workflow = await this.load(id, current);
     const running = workflow.lastRun?.outcome === 'running';
+    if (workflow.cancelRequested) throw conflict('RUN_CANCELLED', 'Publication is cancelled.');
     if (running) {
       if (!['reworking', 'verifying'].includes(workflow.state) || context.submissionId !== workflow.submissionId || context.runId !== workflow.lastRun.runId || workflow.publication) throw conflict('RUN_CONFLICT', 'Publication must identify the active submission/run and may happen only once.');
       const submission = await this.submissionUnlocked(id, workflow.submissionId);
@@ -160,6 +161,7 @@ export class Workflow {
       return transition(workflow, 'verifying', { reportRevision: report.revision, publication: { submissionId: workflow.submissionId, runId: workflow.lastRun.runId, revision: report.revision } });
     }
     if (context.runId) throw conflict('RUN_CONFLICT', 'Run is no longer active.');
+    if (context.submissionId && (workflow.state !== 'queued' || workflow.submissionId !== context.submissionId || workflow.registration.autoContinue)) throw conflict('SUBMISSION_CONFLICT', 'Manual publication requires the current inactive, nonautomatic queued submission.');
     if (workflow.state === 'queued' && context.submissionId !== workflow.submissionId) throw conflict('SUBMISSION_CONFLICT', 'Manual rework publication must identify the queued submission.');
     if (workflow.lastRun?.code === 'EXECUTION_UNCERTAIN') throw conflict('RECOVERY_REQUIRED', 'Reconcile the uncertain executor locally first.');
     return transition(workflow, 'awaiting_review', { reportRevision: report.revision, publication: null, problem: null, cancelRequested: false });
@@ -216,6 +218,7 @@ export class Workflow {
     return this.s.run(id, async () => {
       const { workflow } = await this.snapshotUnlocked(id);
       this.assertRun(workflow, payload.runId, payload.submissionId);
+      if (workflow.cancelRequested || !['reworking', 'verifying'].includes(workflow.state) || workflow.publication) throw conflict('RUN_CONFLICT', 'Run is cancelled or already published.');
       if (workflow.state === 'verifying') return workflow;
       const next = transition(workflow, 'verifying'); await this.save(id, next); return next;
     });
@@ -247,5 +250,6 @@ export class Workflow {
   }
 }
 function diagnostics(code) {
+  if(code==='MCP_HANDOFF_UNCONFIRMED')return 'MCP handoff не подтверждён: проверьте receipt, рабочее дерево и сохранённый отчёт локально.';
   return ({ REPORT_NOT_PUBLISHED: 'Агент завершился без подтверждённой следующей ревизии отчёта.', EXECUTION_UNCERTAIN: 'Предыдущее выполнение прервано или его результат неизвестен. Проверьте процесс и рабочее дерево локально.', CANCELLED: 'Выполнение отменено. Изменения исходников сохранены.', START_FAILED: 'Не удалось запустить локальный исполнитель.', INTERRUPTED: 'Исполнитель остановлен; проверьте рабочее дерево перед повтором.', EXECUTOR_FAILED: 'Исполнитель завершился с ошибкой.', TIMEOUT: 'Лимит времени истёк; состояние исполнителя требует проверки.' })[code] ?? 'Ошибка локального исполнителя. Проверьте локальную конфигурацию.';
 }

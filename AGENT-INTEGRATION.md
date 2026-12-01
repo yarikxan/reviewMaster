@@ -2,7 +2,17 @@
 
 Предварительный контракт зафиксирован до реализации 30.11.2026. Этот документ сверен с фактическим кодом и тестами. Report v1 расширен необязательным блоком `requirements[].context`; прежние отчёты без него остаются валидными. Feedback v1 не изменён. Публичные схемы находятся в `schemas/`: report, feedback, workflow, submission; локальная конфигурация — bridge-config.
 
+## MCP-first прикладная граница
+
+Новый локальный stdio transport описан в [MCP-CONTRACT.md](MCP-CONTRACT.md); самостоятельная инструкция для агента настройки — [MCP-AGENT-HANDOFF.md](MCP-AGENT-HANDOFF.md). Точные input/output schemas всех 13 tools — [schemas/mcp-tools.json](schemas/mcp-tools.json), export: `node scripts/mcp-contract.mjs`. MCP использует общий сервис с `agent/implementation-review/scripts/review.mjs`; отдельная установка полного helper directory сохранена. Форматы Report/Feedback/Submission/workflow v1 и Web UI сохранены.
+
+MCP launch требует explicit trusted workspace/artifacts; session/submission/run/workspace managed итерации берутся из environment, не из модели. Детальные snapshots экспортируются в private artifacts, results возвращают только metadata/path/bytes/hash. Baseline и evidence проверяются перед публикацией. Receipt checker для будущих hooks: `node scripts/check-receipt.mjs baseline SESSION ROOT` и `node scripts/check-receipt.mjs publish SESSION ROOT --server`, с matching trusted runtime environment. Самим hooks в этой задаче изменения не внесены.
+
+Bridge config поддерживает `integrationMode:"cli"` (default) и `"mcp"` с существующим private artifactDir вне workspaces. В mcp режиме resume instructions требуют semantic tools, exact context preflight и остановку при недоступном MCP без fallback на CLI/curl/HTTP. Bridge передаёт REVIEWMASTER_WORKSPACE/ARTIFACT_DIR/THREAD_ID/TASK_ID и прежние URL/session/submission/run/snapshot/token; Codex должен forward их MCP через env_vars. TurnId не выдумывается. Locks/cancel/iteration cap/recovery и подтверждение process exit остаются обязанностью Bridge. Real Codex E2E не подтверждён (Not logged in); рабочее подключение выполняется отдельно после проверки.
+
 ## Компоненты и идентификация
+
+В MCP-режиме Bridge подтверждает successful exit **и** matching operation receipt, baseline, actual Git fingerprint и server report в доверенном scope. При missing/stale receipt, HTTP-only publication или изменении кода после публикации итог — failed / MCP_HANDOFF_UNCONFIRMED; report остаётся сохранённым. CLI mode сохраняет прежнюю процедуру завершения.
 
 Server хранит документы и проверяет версии, человеческие решения и переходы состояний. UI редактирует feedback и явно завершает ревью. Review Bridge — отдельный последовательный локальный worker без LLM; он запускает Codex только для отправленного snapshot. Между итерациями работают обычные таймеры, модельных запросов нет.
 
@@ -69,6 +79,10 @@ Default origin `http://127.0.0.1:8765`. При настроенном TOKEN ка
 Ошибки: `{"error":{"code":"VERSION_CONFLICT","message":"...","details":{...}}}`. HTTP 400 — валидация; 401 — auth; 403 — Host/Origin; 404 — объект; 405 — метод; 409 — конфликт/gate; 413 — размер; 415 — тип тела; 500 — хранилище/recovery; 503 LOCK_BUSY/LOCK_UNSAFE — блокировка. Ошибки валидации содержат JSON Pointer.
 
 При 409 прочитайте актуальный snapshot, проверьте изменения и явно повторите действие. Потеря ответа не означает потерю записи. Идентичный текущий Report и submissionId можно повторить; POST comments ключа идемпотентности не имеет — сначала перечитайте feedback. UI сохраняет ключ неопределённой отправки в памяти вкладки; перезагрузка теряет локальный ключ, но серверный workflow остаётся.
+
+Публикация через общий Agent Service передаёт `X-Review-Expected-Feedback-Version: N`. Под session lock сервер сравнивает live version для ordinary update и immutable submission version для submitted repair. Late live comments не блокируют корректную submitted итерацию. Несовпадение — HTTP 409 FEEDBACK_CONFLICT; неверный header — 400 INVALID_PRECONDITION. Идентичный report replay остаётся идемпотентным. Legacy REST без header поддержан, но этот race guard у него отсутствует; `scripts/agent-client.mjs` остаётся таким низкоуровневым legacy-клиентом. Новый MCP не использует его и требует health capability header `X-ReviewMaster-Agent-Preconditions: 1`.
+
+Успешный PUT не равен confirmed handoff: общий сервис делает GET structural comparison и managed publication identity check, затем пишет receipt для проверенного fingerprint/baseline. Ошибка с serverConfirmed=true всё равно оставляет handoff unconfirmed. На uncertain outcome сохранять exact prepared JSON и сверять server state; не повышать revision автоматически. Отмена между preflight и PUT/agent-status теперь отвергается внутри server lock.
 
 ## Последовательность implementation-review skill
 

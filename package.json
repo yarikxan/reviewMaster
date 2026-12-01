@@ -10,10 +10,16 @@
     "start": "node server/index.mjs",
     "ensure": "node scripts/ensure-server.mjs",
     "bridge": "node bridge/cli.mjs",
+    "mcp": "node mcp/index.mjs",
+    "mcp:contract": "node scripts/mcp-contract.mjs",
     "test": "node --test"
   },
   "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
   }
 }

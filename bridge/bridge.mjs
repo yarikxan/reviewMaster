@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { acquireLock } from '../server/locks.mjs';
 import { safeDirectory } from '../server/storage.mjs';
+import { checkReceipt } from '../agent-service/index.mjs';
 
 // The lock is held for the controller lifetime, including external execution.
 // A single serial worker protects all registered threads and worktrees.
@@ -59,6 +60,13 @@ export class ReviewBridge {
           if (!['OK', 'START_FAILED', 'EXECUTOR_FAILED', 'CANCELLED', 'EXECUTION_UNCERTAIN'].includes(result?.code)) result = { code: 'EXECUTION_UNCERTAIN' };
         } catch { result = { code: 'EXECUTION_UNCERTAIN' }; }
         finally { clearInterval(monitor); this.active = null; }
+        if (result.code === 'OK' && this.config.integrationMode === 'mcp') {
+          try {
+            const snapshot = await this.storage.workflow.snapshot(reg.sessionId);
+            const receipt = await checkReceipt({ repo:reg.workspace, sessionId:reg.sessionId, snapshot, env:{AGENT_REVIEW_DATA_DIR:this.storage.dataDir,REVIEWMASTER_TASK_ID:reg.sessionId,REVIEWMASTER_THREAD_ID:reg.threadId,REVIEWMASTER_SUBMISSION_ID:job.submission.submissionId,REVIEWMASTER_RUN_ID:job.workflow.lastRun.runId} });
+            if (!receipt.valid) result = {code:'MCP_HANDOFF_UNCONFIRMED'};
+          } catch { result = {code:'MCP_HANDOFF_UNCONFIRMED'}; }
+        }
         const workflow = await this.storage.workflow.finish(reg.sessionId, job.workflow.lastRun.runId, result);
         return { executed: true, workflow };
       }

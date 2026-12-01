@@ -5,6 +5,8 @@ import os from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
+import { readPrivateFile } from './files.mjs';
+import { noLinks } from './fingerprint.mjs';
 
 const MAX=5*1024*1024, MAX_GIT=16*1024*1024;
 const idPattern=/^[a-z0-9][a-z0-9_-]{0,63}$/;
@@ -33,7 +35,7 @@ function validateDraft(b){
   const ids=new Set();for(const r of b.requirements){requirement(r);if(ids.has(r.id))fail('Duplicate baseline requirement ID');ids.add(r.id);}
   for(const k of ['constraints','assumptions','openQuestions'])strings(b[k]);
 }
-function git(repo,...args){return execFileSync('git',['--no-optional-locks','-C',repo,...args],{stdio:['ignore','pipe','pipe'],maxBuffer:MAX_GIT,windowsHide:true});}
+function git(repo,...args){return execFileSync('git',['--no-optional-locks','-c','core.fsmonitor=false','-C',repo,...args],{stdio:['ignore','pipe','pipe'],maxBuffer:MAX_GIT,windowsHide:true});}
 async function repoRoot(repo){const root=git(repo,'rev-parse','--show-toplevel').toString().trim();return fs.realpath(root);}
 function maybeGit(repo,...args){try{return git(repo,...args).toString().trim();}catch(e){if(e.status===1||e.status===128)return null;throw e;}}
 function gitState(repo,base,mode){
@@ -51,12 +53,13 @@ async function directory(p,create){
   if(create)await fs.mkdir(p,{recursive:true,mode:0o700});
   const st=await fs.lstat(p);if(!st.isDirectory()||st.isSymbolicLink())fail('Unsafe baseline directory');return fs.realpath(p);
 }
-async function locate(repo,session,create=false){
+async function locate(repo,session,create=false,options={}){
   const root=await repoRoot(repo);
-  const data=path.resolve(process.env.AGENT_REVIEW_DATA_DIR||path.join(os.homedir(),'.agent-review'));
+  const data=path.resolve(options.dataDir||process.env.AGENT_REVIEW_DATA_DIR||path.join(os.homedir(),'.agent-review'));
   if(inside(root,data))fail('Baseline data directory must be outside reviewed repository');
   // Resolve the nearest existing ancestor before creating anything; reject symlink escape into repo.
   let ancestor=data;while(true){try{await fs.lstat(ancestor);break;}catch(e){if(e.code!=='ENOENT')throw e;const parent=path.dirname(ancestor);if(parent===ancestor)throw e;ancestor=parent;}}
+  await noLinks(ancestor);
   const projected=path.resolve(await fs.realpath(ancestor),path.relative(ancestor,data));
   if(inside(root,projected))fail('Baseline data directory resolves inside reviewed repository');
   const base=await directory(data,create);
@@ -65,10 +68,11 @@ async function locate(repo,session,create=false){
   if(inside(root,dir)||!inside(base,dir))fail('Unsafe baseline storage location');
   return {root,dir};
 }
-async function read(p){const st=await fs.lstat(p);if(!st.isFile()||st.isSymbolicLink()||st.size>MAX)fail('Invalid baseline file');const bytes=await fs.readFile(p);if(bytes.length>MAX)fail('Baseline exceeds 5 MiB');return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+async function read(p){const st=await fs.lstat(p);if(!st.isFile()||st.isSymbolicLink()||st.size>MAX)fail('Invalid baseline file');const bytes=await readPrivateFile(p,MAX);return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
 function serialize(o){const s=JSON.stringify(o,null,2)+'\n';if(Buffer.byteLength(s)>MAX)fail('Baseline exceeds 5 MiB');return s;}
 // Publish a fully written file without replacing an existing target. A concurrent writer loses with EEXIST.
-async function writeOnce(p,o){
+export async function writeOnce(p,o){
+  await noLinks(path.dirname(p));
   const bytes=serialize(o), tmp=path.join(path.dirname(p),`.tmp-${randomUUID()}`);
   try{const h=await fs.open(tmp,'wx',0o600);try{await h.writeFile(bytes,'utf8');await h.sync();}finally{await h.close();}await fs.link(tmp,p);}finally{await fs.rm(tmp,{force:true});}
 }
@@ -105,29 +109,29 @@ async function load(loc,session){
   const result={...b,baselineVersion:events.length,requirementChanges:events,...effective(b,events)};serialize(result);return result;
 }
 const changeName=n=>`change-${String(n).padStart(6,'0')}.json`;
-export async function createBaseline(input,repo){
-  const b=await read(input);validateDraft(b);const loc=await locate(repo,b.sessionId,true);
+export async function createBaseline(input,repo,options={}){
+  const b=typeof input==='string'?await read(input):structuredClone(input);validateDraft(b);const loc=await locate(repo,b.sessionId,true,options);
   const stored={...b,repositoryRoot:loc.root,capturedAt:new Date().toISOString(),git:gitState(loc.root,b.baseCommit,b.captureMode)};
   await writeOnce(path.join(loc.dir,'baseline.json'),stored);
   return {baselinePath:path.join(loc.dir,'baseline.json'),sessionId:b.sessionId,captureMode:b.captureMode,baselineVersion:0};
 }
-export async function getBaseline(session,repo){return load(await locate(repo,session),session);}
-export async function appendBaseline(session,input,repo,expected){
+export async function getBaseline(session,repo,options={}){return load(await locate(repo,session,false,options),session);}
+export async function appendBaseline(session,input,repo,expected,options={}){
   if(!/^\d+$/.test(expected??'')||!Number.isSafeInteger(Number(expected)))fail('--expected-baseline is required');
-  const loc=await locate(repo,session), b=await load(loc,session);
+  const loc=await locate(repo,session,false,options), b=await load(loc,session);
   if(b.baselineVersion!==Number(expected))fail('Baseline version conflict: reread before appending');
-  const change=await read(input);validateChange(change);
+  const change=typeof input==='string'?await read(input):structuredClone(input);validateChange(change);
   const event={sequence:b.baselineVersion+1,recordedAt:new Date().toISOString(),change};
   if(event.sequence>1000)fail('Too many baseline changes');
   const events=[...b.requirementChanges,event];serialize({...b,baselineVersion:event.sequence,requirementChanges:events,...effective(b,events)});
   await writeOnce(path.join(loc.dir,changeName(event.sequence)),event);
   return {sessionId:session,baselineVersion:event.sequence};
 }
-export async function checkReportBaseline(report,repo){
+export async function checkReportBaseline(report,repo,options={}){
   let b;
-  try{b=await getBaseline(report.sessionId,repo);}catch(e){if(e.code==='ENOENT'){
+  try{b=await getBaseline(report.sessionId,repo,options);}catch(e){if(e.code==='ENOENT'){
     // A missing root/session is legacy compatibility; a missing baseline in an existing session directory is corruption.
-    try{await locate(repo,report.sessionId);}catch(err){if(err.code==='ENOENT'){process.stderr.write('Warning: no persisted baseline; reconstruct retrospectively before publishing with this skill.\n');return;}throw err;}
+    try{await locate(repo,report.sessionId,false,options);}catch(err){if(err.code==='ENOENT'){if(options.requireBaseline)fail('Persisted baseline is required');(options.warn??(s=>process.stderr.write(s)))('Warning: no persisted baseline; reconstruct retrospectively before publishing with this skill.\n');return;}throw err;}
     fail('Baseline storage incomplete; do not bypass it');
   }throw e;}
   const rows=new Map(report.requirements.map(r=>[r.id,r]));

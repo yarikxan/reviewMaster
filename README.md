@@ -7,6 +7,16 @@
 - [Самодостаточный контракт агента, UI и контроллера](AGENT-INTEGRATION.md).
 - [Фоновый запуск, launchd и восстановление](SERVICE-SETUP.md).
 - [Фактические проверки и ограничения](IMPLEMENTATION-REPORT.md).
+- [MCP-контракт, безопасность и receipts](MCP-CONTRACT.md).
+- [Передача агенту настройки Skills/AGENTS/hooks](MCP-AGENT-HANDOFF.md).
+
+## MCP для AI-агентов
+
+Реализован локальный stdio MCP с 13 семантическими tools: health/ensure, чтение сессий, baseline, prepare/verify/publish и immutable submission/resume/verifying. MCP и переносимый CLI используют общий Agent Service; REST API и UI сохранены. Сервер атомарно проверяет ожидаемую версию feedback при публикации с новым заголовком. Publication подтверждается чтением сохранённого отчёта, а operation receipts связывают проверку с фактическим Git fingerprint.
+
+После `npm ci`: `npm run mcp` или `node /absolute/path/to/ReviewMaster/mcp/index.mjs`. MCP запускается host-клиентом, отдельная служба не нужна. До запуска задайте доверенные `REVIEWMASTER_WORKSPACE`, существующий приватный `REVIEWMASTER_ARTIFACT_DIR` вне worktree, URL/token/data dir. Модель не может расширять эти каталоги аргументами tools. Для нескольких репозиториев есть явный allowlist. Детали больших snapshots возвращаются приватным файлом без усечения.
+
+[Пример Codex TOML](examples/codex-mcp.toml) не устанавливается автоматически. ReviewBridge сохраняет `integrationMode: "cli"` по умолчанию; `"mcp"` требует private artifactDir и запрещает автоматический HTTP/CLI fallback в инструкциях resume. **Реальный Codex E2E пока не подтверждён: CLI не авторизован.** Следующий этап — отдельное подключение MCP, обновление агентских инструкций/хуков и изолированные real initial/resume tests по handoff. Пользовательская конфигурация не изменена.
 
 ## Установка и локальный запуск
 

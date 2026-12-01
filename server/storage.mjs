@@ -141,6 +141,12 @@ export class Storage {
     // Detach caller objects before entering the queue.
     validateSessionId(id); validateReport(input, id);
     const report = structuredClone(input);
+    context = { ...context };
+    if (context.expectedFeedbackVersion !== undefined) {
+      const version = context.expectedFeedbackVersion;
+      if (!/^(?:0|[1-9]\d*)$/.test(String(version)) || !Number.isSafeInteger(Number(version))) throw new AppError(400, 'INVALID_PRECONDITION', 'Expected feedback version must be a nonnegative safe integer.');
+      context.expectedFeedbackVersion = Number(version);
+    }
     return this.run(id, async () => {
       const dir = await this.prepare(id, true);
       await this.workflow.recover(id, dir);
@@ -152,6 +158,12 @@ export class Storage {
         this.validateStored(current, feedback, id);
         if (report.revision === current.revision && isDeepStrictEqual(report, current)) return { created: false, sessionId: id, revision: report.revision };
         if (report.revision !== current.revision + 1) throw new AppError(409, 'REVISION_CONFLICT', 'Publish the next report revision, or repeat the identical current report.', { currentReportRevision: current.revision });
+        // Same lock as feedback mutations. Identical replay above remains idempotent.
+        if (context.expectedFeedbackVersion !== undefined) {
+          const submission = context.submissionId ? await this.workflow.submissionUnlocked(id, context.submissionId) : undefined;
+          const actualVersion = context.submissionId ? submission?.feedbackVersion : feedback.version;
+          if (context.expectedFeedbackVersion !== actualVersion) throw new AppError(409, 'FEEDBACK_CONFLICT', 'Analyzed feedback changed. Read the correct snapshot before publishing.', { currentFeedbackVersion: feedback.version });
+        }
       } else {
         if (feedback !== undefined) this.validateOrphan(feedback, id);
         if (report.revision !== 1) throw new AppError(409, 'REVISION_CONFLICT', 'The first report must have revision 1.');

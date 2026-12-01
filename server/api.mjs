@@ -83,7 +83,7 @@ export function createReviewServer({ storage, host = '127.0.0.1', token, logger 
         const r = route(pathname);
         if (!r) throw new AppError(404, 'NOT_FOUND', 'Route not found.');
         if (req.method !== r.allow) { json(res, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Method not supported.' } }, { Allow: r.allow }); return; }
-        if (r.type === 'health') json(res, 200, { service: 'reviewmaster', status: 'ready', apiVersion: 1 });
+        if (r.type === 'health') json(res, 200, { service: 'reviewmaster', status: 'ready', apiVersion: 1 }, { 'X-ReviewMaster-Agent-Preconditions': '1' });
         else if (r.type === 'list') json(res, 200, { sessions: await storage.list() });
         else if (r.type === 'snapshot') json(res, 200, await storage.workflow.snapshot(r.id));
         else if (r.type === 'workflow') { const { workflow, gate } = await storage.workflow.snapshot(r.id); json(res, 200, { workflow, gate }); }
@@ -93,7 +93,7 @@ export function createReviewServer({ storage, host = '127.0.0.1', token, logger 
         else if (r.type === 'agent-status') json(res, 200, { workflow: await storage.workflow.status(r.id, await readJson(req, MUTATION_LIMIT)) });
         else if (r.type === 'feedback') json(res, 200, await storage.readFeedback(r.id));
         else if (r.type === 'report') {
-          const result = await storage.publishReport(r.id, await readJson(req, DOCUMENT_LIMIT), { submissionId: req.headers['x-review-submission-id'], runId: req.headers['x-review-run-id'] });
+          const result = await storage.publishReport(r.id, await readJson(req, DOCUMENT_LIMIT), { submissionId: req.headers['x-review-submission-id'], runId: req.headers['x-review-run-id'], expectedFeedbackVersion: req.headers['x-review-expected-feedback-version'] });
           json(res, result.created ? 201 : 200, { sessionId: result.sessionId, revision: result.revision });
         } else {
           const feedback = await storage.mutateFeedback(r.id, r.type, await readJson(req, MUTATION_LIMIT), r.target);

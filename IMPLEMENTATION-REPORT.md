@@ -1,4 +1,108 @@
-# ReviewMaster — отчёт о Human-in-the-loop workflow
+# ReviewMaster — MCP implementation report
+
+Дата текущего этапа: 1 декабря 2026 года. Среда: Windows, Node.js 26.12.1, Git, Codex CLI 0.165.0-alpha.1.2. **Серверная MCP-интеграция реализована; реальный Codex E2E не подтверждён из-за отсутствия авторизации CLI. Агентская конфигурация не переключалась.** Ниже после текущего отчёта сохранён исторический отчёт Human-in-the-loop этапа от 30 ноября; его цифры тестов/зависимостей относятся к тому этапу.
+
+## Исследование и исходное состояние
+
+Изучены README, AGENT-INTEGRATION, SERVICE-SETUP, прежний IMPLEMENTATION-REPORT/TODO, package.json, server API/storage/workflow/validation/locks, agent-client/ensure-server, review/baseline helpers и tests, SKILL.md, references/analysis/baseline/contract/workflow/evals, HOOKS.md, Bridge и JSON schemas. Пользовательских AGENTS.md в checkout не найдено; фактически установленные hooks недоступны и не исследовались как будто их реализация известна.
+
+Исходный `npm test` не стартовал: локальная NVM policy NVM4306 отвергла существующий npm entrypoint. `node --test` выполнил тот же набор: **149 tests, 148 pass, 0 fail, 1 skipped** (Windows file symlink privilege). Для установки новых зависимостей использована отдельная integrity-checked копия npm из официального registry в игнорируемом `.test-artifacts`, с cache внутри workspace и `--ignore-scripts`; NVM trust/configuration и системные permissions не менялись.
+
+Фактические границы до изменения:
+
+| Компонент | Существовавшие гарантии/эффекты |
+|---|---|
+| review helper | Только здесь были actual Git before/after extraction, exact snippets, baseline reconciliation, expected feedback preflight, GET publication confirmation и managed/manual preflight. Требовал Git/source FS; prepare писал private report, baseline commands — локальные snapshots |
+| baseline helper | Immutable original snapshot и numbered append events, stable IDs/provenance, canonical worktree binding, optimistic version, exclusive hard links; genuine human authorization semantic, не cryptographic |
+| REST/Storage/Workflow | Report/Feedback schemas/semantic invariants, server locks/queues, revision/idempotency, human decisions, immutable submissions, report/workflow journal/recovery; исходники и baseline сервер не читал |
+| Race | expectedFeedbackVersion ordinary publication проверялся в CLI **до** PUT, но отсутствовал в серверной критической секции. Concurrent human feedback мог пройти между проверкой и записью |
+| Bridge | Exact saved Codex thread, trusted env, exclusive-use/profile opt-in, controller/session locks, cap/cancel/uncertain execution recovery; только Bridge подтверждает successful process completion |
+| Совместимость | Helper отдельно копируется полным каталогом, приложение ищется через AGENT_REVIEW_APP_DIR. Изменение его relative imports, stdout/CLI arguments или безусловное требование MCP в Bridge сломало бы старые установки |
+
+## Реализовано и решения
+
+- 13 semantic MCP tools, stdio child process, официальный server SDK 2.4.0; client SDK — только dev dependency. Проверены официальные SDK/Codex docs и фактический CLI help/version/auth. Отдельная версия MCP contract=1; v1 документов не менялась.
+- Общий Agent Service с объектными аргументами, результатами и классифицированными errors, без argv/stdout/process exit. CLI стал тонким parser/serializer. Реализация намеренно живёт в portable helper directory, root agent-service даёт public import; evidence/baseline/publication не дублируются.
+- Exact implementation before/after и отдельные context references проверяются/заполняются по реальным источникам. Schema, stable baseline inventory/baseCommit, revision/workflow guards и GET confirmation сохранены. MCP требует actual app schema и persisted baseline; legacy CLI без baseline по-прежнему предупреждает.
+- X-Review-Expected-Feedback-Version сравнивается под server session lock; ordinary live version, submitted immutable version. Identical replay сохранён; legacy REST без header поддержан с явно указанным ограничением. MCP проверяет health capability. Cancellation между preflight и PUT/agent-status блокируется сервером.
+- Append-only operation receipts: pending до side effect, terminal after verification/confirmation, атомарное exclusive publication, concurrent sequence CAS. Разделены serverConfirmed и local handoff; lost reply/disk errors/Git mutation не возвращают success. Deterministic checker доступен будущим hooks без LLM.
+- Fingerprint staged/unstaged/untracked/uncited tracked state, HEAD/branch/index, точных file bytes/modes с double sampling; canonical report/baseline digests. Проверяется вокруг publication/receipt. Изменение данных между этапами делает handoff uncertain. Input report читается один раз в память, чтобы повторное открытие пути не подменяло проверенный payload.
+- Trusted exact workspace allowlist, private artifact directory, no model-controlled origin/appDir/runId, canonical paths и link checks, bounded handle I/O, no-follow где поддерживается, inode/metadata rechecks, exclusive writes. Large snapshots возвращаются private path/bytes/hash без truncation. Git fsmonitor отключён в фиксированных read commands, чтобы repository config не запускал fsmonitor helper.
+- Bridge integrationMode=cli по умолчанию, opt-in mcp + private artifactDir; trusted env forwarding и MCP-only instructions без автоматического HTTP fallback. Execution locks/caps/cancel/recovery/finalization сохранены.
+
+## Созданные файлы
+
+| Файл | Назначение |
+|---|---|
+| agent-service/index.mjs | Public exports общего portable сервиса и deterministic verification API |
+| agent-service/access.mjs | Trusted workspace/artifacts/session boundaries и private snapshot export |
+| agent/implementation-review/scripts/service.mjs | Единственная реализация application operations для CLI/MCP |
+| agent/implementation-review/scripts/files.mjs | Бounded private file I/O, no-follow/inode checks, exclusive output |
+| agent/implementation-review/scripts/fingerprint.mjs | Детерминированный Git/worktree fingerprint и canonical document digests |
+| agent/implementation-review/scripts/receipts.mjs | Atomic append journal, scope и verification для будущих hooks |
+| mcp/index.mjs | SDK stdio entry, schemas, structured results/errors, shutdown |
+| mcp/tools.mjs | Semantic mapping, context/path policy, compact output и safe diagnostics |
+| mcp/schemas.mjs | Версионированный runtime input/output contract и per-tool state/retry metadata |
+| schemas/mcp-tools.json | Сгенерированный точный machine-readable contract |
+| scripts/mcp-contract.mjs | Export того же контракта, который использует сервер |
+| scripts/check-receipt.mjs | Deterministic hook CLI, exit 0 только valid=true |
+| examples/codex-mcp.toml | Обезличенный пример forward environment, не установленная конфигурация |
+| tests/fixtures/mcp-fixture.mjs | Изолированный Git/HTTP/storage + настоящий subprocess MCP client |
+| tests/mcp.test.mjs | Wire contract, полный workflow, paths, concurrency, multi-repo, large snapshots |
+| tests/agent-service.test.mjs | Atomic feedback race, lost response, Git/receipt failure, cancellation, LAN startup |
+| MCP-CONTRACT.md | Нормативные schemas/semantics/security/receipts/fingerprint/operations |
+| MCP-AGENT-HANDOFF.md | Самодостаточная передача отдельной задаче агентской настройки |
+
+## Изменённые файлы
+
+| Файл | Изменение |
+|---|---|
+| agent/implementation-review/scripts/review.mjs | Тонкий адаптер с прежними командами/аргументами, JSON stdout и exit 1 на ошибках |
+| agent/implementation-review/scripts/baseline.mjs | Explicit dataDir/warnings/options, reusable write-once, bounded reads; прежние snapshots/events совместимы |
+| server/api.mjs | Header expected feedback forwarding и capability response header без изменения health body |
+| server/storage.mjs | Parse precondition и atomic version comparison под существующей session lock |
+| server/workflow.mjs | Server-side cancellation guard, exact manual context, managed verifying guard |
+| bridge/config.mjs | Validate integrationMode/artifactDir, default cli |
+| bridge/codex-executor.mjs | Mode-specific instructions и trusted runtime env для resumed MCP |
+| bridge/bridge.mjs | Проверка actual receipt/baseline/Git/report после успешного exit в MCP-режиме; HTTP-only publication не подтверждает handoff |
+| schemas/bridge-config.schema.json | Необязательные integrationMode/artifactDir, schemaVersion сохранён |
+| examples/bridge.config.json | Явный совместимый integrationMode=cli |
+| package.json, package-lock.json | Pinned SDK server/client, npm mcp и mcp:contract scripts |
+| tests/codex-adapter.test.mjs | Дополнительная проверка mode/env/permissions с нативным subprocess stub |
+| README.md, AGENT-INTEGRATION.md, SERVICE-SETUP.md | Запуск, миграция, limitations, atomic precondition и links на контракт/handoff |
+| IMPLEMENTATION-REPORT.md | Этот фактический отчёт, file inventory, tests и ограничения |
+
+SKILL.md, методологические references, AGENTS.example.md, HOOKS.md, пользовательские AGENTS/config/hooks/глобальные правила, Web UI и Report/Feedback/Submission/workflow schemas не изменялись. TODO для Compound Engineering/re-review optimization не реализовывался. Commit/push/merge/deploy/login/service installation не выполнялись.
+
+## Тестирование MCP этапа
+
+Итоговый полный прогон: `node --test` — **169 tests, 168 pass, 0 fail, 1 skipped**, 67.7 секунды. Исходные tests не удалялись/не ослаблялись. File-symlink skip обусловлен Windows privilege; junction escape покрыт отдельным проходящим тестом.
+
+Выполнены `node --test agent/implementation-review/scripts/review.test.mjs agent/implementation-review/scripts/baseline.test.mjs`, `node --test tests/mcp.test.mjs`, `node --test tests/agent-service.test.mjs`, полные `node --test`. Схемы генерируются `node scripts/mcp-contract.mjs`; contract test сравнивает export/runtime/checked-in JSON и компилирует input/output schemas. `node --check` для всех application/helper/Bridge/test `.mjs` и `git diff --check` завершились успешно. `npm ls --omit=dev` через отдельную локальную копию npm подтвердил runtime dependency tree.
+
+| Область | Фактически проверено |
+|---|---|
+| MCP wire | Настоящий SDK client → subprocess stdio: initialization/discovery всех 13 tools, legacy/modern protocol, input/output schemas, invalid args, classified errors, unknown/forbidden tool, EOF и SIGTERM без stdout noise |
+| Полный integration | Baseline → repo edit → prepare actual before/after/context → verify → PUT/GET → human API comment/submit → immutable snapshot → authorized managed resume → verifying → next revision с newer live feedback → Bridge server-side finish |
+| Concurrency | Разные reports на одной revision, identical replay, optimistic baseline append, parallel receipt CAS, global install с двумя exact allowlisted repos и изоляцией scopes; исходные OS-process storage/Bridge locks сохранены |
+| Security | Absolute/traversal/outside paths, junction escape, wrong session/submission/run, unauthorized managed create/verifying, oversize input, no secret/path-content leakage, отсутствие arbitrary tools, недоступный LAN не стартует локальную замену |
+| Recovery | Lost PUT response после actual save, restart MCP/exact replay без дополнительного PUT, changed Git during PUT/receipt и после publication, simulated receipt I/O failure с serverConfirmed=true, cancellation между preflight и PUT/status |
+| Bridge MCP completion | Реальный ReviewBridge controller с тестовым executor callback принимает matching MCP receipt после exit и отвергает HTTP-only publication. Это тест orchestration, не реального Codex |
+| Compatibility | Старые REST/storage/schema/diff/lifecycle/ensure/Bridge/CLI tests, unchanged v1 documents; Bridge cli default и original sandbox/approval argv сохранены. UI assets не менялись; новый визуальный browser E2E не запускался |
+| Token efficiency | 100-requirement report >64 KiB остаётся в private artifact; compact result содержит точные bytes/hash/path и полный inventory без усечения |
+| Document bounds | Oversized input отклоняется; evidence expansion ограничена до накопления большого prepared JSON, выходной файл при превышении 5 MiB не создаётся |
+
+**Real Codex:** выполнены `codex --version`, `codex exec resume --help`, `codex login status`. CLI не авторизован; model-backed initial/resume E2E не выполнялся. Stub/fake executor и SDK client tests не выдаются за него. Пользовательские настройки ради smoke не менялись.
+
+## Безопасность, совместимость и оставшиеся действия
+
+Receipts не подписаны, semantic completeness и подлинность baseline authorization не доказываются; MCP не изолирует агента от его других tools. Общий REST bearer не разделяет human/agent roles, HTTP LAN не шифрует данные. Legacy clients без нового precondition header сохраняют прежнюю feedback race. Node не даёт переносимого openat capability: приватные roots/ACL и отсутствие недоверенного конкурентного writer остаются обязательными. Fingerprint fail closed на submodules/symlink entries/больших source files; ignored untracked не входят, ignored evidence sources запрещены. Если runtime turnId неизвестен, receipts честно имеют session-worktree scope вместо выдуманного turn-level proof.
+
+Изменения совместимости, необходимые для проверяемого handoff: helper теперь требует Git fingerprint для successful write/verify/publish receipts и отклоняет неподдерживаемые repo entries; context snippets теперь тоже actual-code checked. Значимые прежние результаты CLI сохранены с дополнительными receipt fields. Managed alreadyPublished разрешён только активному run; completed/cancelled resume больше не считается разрешением продолжать. Полная human/code/source isolation, аппаратная power-loss durability и protection от same-user tampering не заявляются.
+
+Незавершённое: отдельный агент обновляет **фактические** Skills/AGENTS/hooks/Codex MCP config, обеспечивает trusted identities/roots/env_vars, начинает hooks в warn-only; после локального Codex login проводит изолированный реальный initial+exact resume/Bridge cancellation/sandbox E2E, затем безопасно включает mcp mode. Node 22/другие ОС, физический второй LAN device и real power loss отдельно не проверены. Точный порядок и rollback — [MCP-AGENT-HANDOFF.md](MCP-AGENT-HANDOFF.md).
+
+## Архив: Human-in-the-loop этап 30 ноября
 
 Дата: 30 ноября 2026 года. Среда проверки: Windows, Node.js 26.12.1, Codex CLI 0.165.0-alpha.1.2. Изменения выполнены в существующем Node HTTP/static frontend приложении без новых runtime-зависимостей. AGENTS.md, implementation-review skill и hooks не изменялись. Commit/push/merge/deploy, установка сервисов, login, изменения firewall и системных политик не выполнялись.
 

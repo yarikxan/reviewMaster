@@ -2,6 +2,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { homedir } from 'node:os';
 import { compileSchema, checkSchema } from '../server/validation.mjs';
+import { inside } from '../agent/implementation-review/scripts/fingerprint.mjs';
 
 const check = compileSchema(JSON.parse(await readFile(new URL('../schemas/bridge-config.schema.json', import.meta.url), 'utf8')));
 export async function loadBridgeConfig(file) {
@@ -26,5 +27,11 @@ export async function validateBridgeConfig(input) {
     if (reg.enabled && !reg.exclusiveUse) throw new Error('Automatic resume requires explicit exclusiveUse acknowledgement.');
   }
   config.pollMs ??= 1000; config.timeoutMs ??= 3600000;
+  config.integrationMode ??= 'cli';
+  if (config.integrationMode === 'mcp') {
+    if (!config.artifactDir || !path.isAbsolute(config.artifactDir)) throw new Error('MCP mode requires an absolute private artifactDir.');
+    config.artifactDir = await realpath(config.artifactDir);
+    if (!(await stat(config.artifactDir)).isDirectory() || config.registrations.some(reg => inside(reg.workspace,config.artifactDir)||inside(config.artifactDir,reg.workspace))) throw new Error('MCP artifacts must be outside registered workspaces.');
+  }
   return config;
 }

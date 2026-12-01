@@ -2,6 +2,18 @@
 
 Node.js 22+, зависимости `npm ci`. Если npm блокируется локальной политикой менеджера версий, не отключайте её: исправьте установку менеджера отдельно. При уже установленных зависимостях проверки/запуск доступны напрямую через node. Сервисов, firewall или системных настроек разработка не устанавливает.
 
+## MCP не является отдельной фоновой службой
+
+Установить зависимости приложения обычным `npm ci`; MCP запускается host-клиентом как `node /absolute/path/to/ReviewMaster/mcp/index.mjs` (также есть `npm run mcp`). Для host предпочтителен прямой Node, stdout занят протоколом. Не добавлять MCP в launchd/Task Scheduler/systemd как постоянно работающий daemon. Server/Bridge по-прежнему могут быть отдельными существующими службами.
+
+Перед запуском MCP доверенный launcher задаёт существующий Git root `REVIEWMASTER_WORKSPACE`, private `REVIEWMASTER_ARTIFACT_DIR` вне worktree, локальный `AGENT_REVIEW_DATA_DIR` вне worktree, согласованные URL/token. Global multi-repo установка может использовать JSON `REVIEWMASTER_WORKSPACES`; roots не выводятся из аргументов модели/cwd. Для LAN используется существующий сервер и token; ensure_server не стартует локальную замену недоступному LAN. MCP не меняет bind/firewall/sandbox/ACL. На Windows приватный ACL каталогов задаётся оператором.
+
+[Пример MCP Codex config](examples/codex-mcp.toml), полный [контракт](MCP-CONTRACT.md) и [handoff](MCP-AGENT-HANDOFF.md). В Codex env_vars должны быть разрешены runtime workspace/artifacts/session/submission/run/snapshot/identity/token: иначе resumed MCP не получит доверенный контекст. Не закреплять run/session/workspace статическими env значениями.
+
+Bridge по умолчанию работает в `integrationMode:"cli"`. После отдельного подключения и real E2E можно указать `"mcp"` и существующий `artifactDir` в private Bridge config. MCP instructions требуют остановки при недоступном MCP без HTTP fallback. Bridge сохраняет прежние sandbox/approval profiles. Изменения пользовательского Codex config, hooks и регистраций этой задачей не выполнялись; installed CLI не авторизован, real MCP/Codex resume не подтверждён.
+
+Откат: дождаться idle/остановить Bridge, вернуть integrationMode=cli, отключить MCP entry и новые hooks согласованно с backup. Не удалять данные, baseline/submission/receipts или locks; uncertain run сначала сверить локально. Startup MCP failure пишет общий безопасный stderr: проверить Node/dependencies/существование trusted directories, затем health. При RECEIPT_WRITE_FAILED проверить private storage/ACL и фактическую серверную публикацию; draft сохраняется, handoff не считать успешным.
+
 ## Ручной и отдельный фоновый процесс
 
 ```sh

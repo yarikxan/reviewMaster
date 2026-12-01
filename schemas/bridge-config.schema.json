@@ -12,6 +12,8 @@
     "registrations"
   ],
   "properties": {
+    "integrationMode": { "enum": ["cli", "mcp"], "default": "cli" },
+    "artifactDir": { "type": "string", "minLength": 1, "maxLength": 4096 },
     "schemaVersion": {
       "const": 1
     },
